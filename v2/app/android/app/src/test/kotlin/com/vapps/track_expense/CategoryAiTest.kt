@@ -78,6 +78,24 @@ class CategoryAiTest {
     }
 
     @Test
+    fun theMessageTextIsNeverAskedAbout() = runBlocking {
+        // D-034: the review item keeps the SMS text, but a model only ever sees the payee or the words.
+        val secret = "Rs 420 debited from A/c XX1234 Ref 998877665544 Avl Bal 12345"
+        val withText = item("m").copy(message = secret)
+        assertEquals(SuggestItem.of(item("m")), SuggestItem.of(withText))
+        val prompts = mutableListOf<String>()
+        val gemma = GemmaSuggester { p -> prompts += p; listOf("food") }
+        val out = AiSuggest.apply(listOf(withText, item("w", words = "coffee").copy(message = secret)), categories, gemma)
+        assertTrue(prompts.isNotEmpty())
+        assertFalse(prompts.any { it.contains("998877665544") || it.contains("debited") || it.contains("Avl Bal") })
+        val fake = FakeSuggester(listOf("food"))
+        AiSuggest.apply(listOf(withText), categories, fake)
+        assertFalse(fake.asked.any { it.text.contains("debited") })
+        // The suggestion keeps the text in the queue item.
+        assertEquals(secret, out[0].message)
+    }
+
+    @Test
     fun candidatesAreUnplacedPayeesAndUnclearWordsAtMostFive() {
         val items = listOf(
             item("a"), item("b", categoryId = "food", source = "builtin"), item("c", merchant = "UPI xxxxx1"),

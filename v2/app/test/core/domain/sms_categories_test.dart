@@ -122,6 +122,17 @@ void main() {
     final bare = DetectedEntry.fromMap({'id': 'r2', 'receivedAt': 1, 'type': 'income'})!;
     expect(bare.note, isNull);
     expect(bare.type, TransactionType.income);
+    expect(bare.message, isNull);
+  });
+
+  test('DetectedEntry reads the original message text, never into the note (D-034)', () {
+    const sms = 'Rs.1,499.00 debited from A/c XX1234 to VPA swiggy@icici (UPI Ref No 123456789012).';
+    final e = DetectedEntry.fromMap({'id': 'r1', 'receivedAt': 1, 'merchant': 'Swiggy', 'message': sms})!;
+    expect(e.message, sms);
+    expect(e.note, 'Swiggy');
+    expect(DetectedEntry.fromMap({'id': 'r2', 'receivedAt': 1, 'message': null})!.message, isNull);
+    expect(DetectedEntry.fromMap({'id': 'r3', 'receivedAt': 1, 'message': '  '})!.message, isNull);
+    expect(DetectedEntry.fromMap({'id': 'r4', 'receivedAt': 1, 'message': 42})!.message, isNull);
   });
 
   group('quick suggestions (D-030)', () {

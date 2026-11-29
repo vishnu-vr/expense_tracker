@@ -9,6 +9,33 @@ entry), **Proposed** (not yet agreed).
 
 ---
 
+## D-034 · Review items keep the SMS text on the phone until reviewed (amends D-005)
+**2026-11-30 · Accepted · owner request · experimental · amends D-005, D-029**
+
+Review rows show only the parsed fields. When the payee is missing or vague
+("Payment"), the owner had to open the SMS app to work out what it was. A
+review item now keeps the **original message text**, shown in Review detected
+entries under each row behind **Show message** (folded by default,
+selectable so a reference number can be copied).
+- **Path.** `SmsReceiver` → `SmsAutoAddWorker` input `Data` (`body`, clipped
+  to 2,000 chars by `ReviewItem.clip`, well under WorkManager's 10 KB limit)
+  → `ReviewItem.from(…, message)` → queue JSON in SharedPreferences
+  `sms_detection` → `toMap` → Dart `DetectedEntry.message`. A confident
+  auto-add drops it; only review items keep it.
+- **Limits.** The text lives only inside its queue item, in the app's private
+  prefs, and is deleted with the item (added, dismissed, or the 30-day /
+  100-item prune). It is never uploaded, written to Firestore or an entry
+  note, logged, put in a notification, or sent to any model: suggesters get
+  `SuggestItem.of(item)` (payee or reply words) only, and notifications are
+  built from explicit fields. `sms_detection.xml` is excluded from Android
+  backup and device transfer (`backup_rules.xml`,
+  `data_extraction_rules.xml`); before this, the app had default auto backup.
+- Items queued before this change have no text and show no toggle.
+- Rules out: storing the text anywhere outside the queue item, keeping it
+  after the item is resolved, and showing it in notifications.
+
+---
+
 ## D-033 · AI expense reports: monthly and on demand, with comparisons
 **2026-11-23 · Accepted · owner request · experimental**
 
@@ -303,8 +330,9 @@ entry?" and a prefilled form.
   with `tools:overrideLibrary` and only called on API 26+. The model downloads
   only on an unmetered network. Profile shows its status (precise reasons
   since D-030).
-- **Privacy (unchanged from D-005).** The message text is never stored,
-  logged, uploaded or passed to the worker; the reference number is kept only
+- **Privacy (unchanged from D-005; amended by D-034).** The message text is never stored,
+  logged, uploaded or passed to the worker (since D-034 it is passed and kept
+  in review items only, on the phone); the reference number is kept only
   as a hash. Nano runs on the phone.
 - **Rules.** `validTransaction` accepts an optional `source` that must be
   `'sms'`. The live rules have no field allowlist, so they already accept it;
@@ -636,7 +664,8 @@ one). Details: [design-system.md](design-system.md).
 
 A Kotlin `BroadcastReceiver` parses incoming bank messages on the phone and
 posts "Add this entry?". Tapping it opens the form prefilled. Message text is
-never stored, logged or uploaded. Off by default; the toggle is a real
+never stored, logged or uploaded (amended by D-034: review items keep it on
+the phone until reviewed). Off by default; the toggle is a real
 setting (v1 reset it to on at every launch). The receiver is protected with
 `BROADCAST_SMS` so other apps cannot fake messages. Android only: iOS has no
 API to read SMS.

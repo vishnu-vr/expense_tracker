@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer. The SMS detection prefs (review queue with message
+     text, payee memory and its salt) stay on this phone (D-034). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="sms_detection.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="sms_detection.xml" />
+    </device-transfer>
+</data-extraction-rules>

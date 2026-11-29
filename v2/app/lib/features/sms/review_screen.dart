@@ -241,6 +241,9 @@ class _ReviewRow extends StatefulWidget {
 class _ReviewRowState extends State<_ReviewRow> {
   late final _words = TextEditingController(text: widget.entry.words ?? '');
 
+  /// The original SMS (D-034), folded away until asked for.
+  bool _showMessage = false;
+
   @override
   void dispose() {
     _words.dispose();
@@ -289,6 +292,27 @@ class _ReviewRowState extends State<_ReviewRow> {
             ),
           ),
         ),
+        if (e.message case final message?) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _showMessage = !_showMessage),
+              icon: Icon(_showMessage ? Icons.expand_less : Icons.expand_more, size: 18),
+              label: Text(_showMessage ? 'Hide message' : 'Show message'),
+            ),
+          ),
+          if (_showMessage)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: p.track, borderRadius: BorderRadius.circular(8)),
+              child: SelectableText(
+                message,
+                style: LedgerText.body(size: 12, color: p.muted, height: 1.4),
+              ),
+            ),
+        ],
         TextField(
           controller: _words,
           onChanged: widget.onWords,

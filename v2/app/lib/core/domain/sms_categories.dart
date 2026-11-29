@@ -480,6 +480,7 @@ class DetectedEntry {
     this.categorySource,
     this.words,
     this.aiModel,
+    this.message,
   });
 
   final String id;
@@ -500,6 +501,11 @@ class DetectedEntry {
 
   /// The model behind an AI suggestion, e.g. "Gemini Flash-Lite".
   final String? aiModel;
+
+  /// The original SMS text (D-034), kept on this phone only until the item
+  /// leaves the queue. Shown in the review list; never saved, sent or logged.
+  /// Null for items queued before D-034.
+  final String? message;
 
   /// The category came from AI and waits for the user's approval (D-032).
   bool get isAiSuggestion => categoryId != null && (categorySource == 'ai' || categorySource == 'nano');
@@ -524,6 +530,10 @@ class DetectedEntry {
       categorySource: raw['categorySource'] as String?,
       words: raw['words'] as String?,
       aiModel: raw['aiModel'] as String? ?? (raw['categorySource'] == 'nano' ? 'Gemini Nano' : null),
+      message: switch (raw['message']) {
+        final String m when m.trim().isNotEmpty => m,
+        _ => null,
+      },
     );
   }
 }

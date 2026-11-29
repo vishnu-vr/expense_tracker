@@ -280,6 +280,40 @@ void main() {
     expect(find.text('Nothing to review.'), findsOneWidget);
   });
 
+  testWidgets('review: Show message reveals the original SMS; rows without one have no toggle (D-034)', (tester) async {
+    const sms = 'Rs 1470.00 debited from A/c XX9806 on 28-11-26. Ref 633212345678. Not you? Call 18002586161';
+    final fake = _FakeSms(tester, queue: [
+      {..._item('r1', null, 1470), 'message': sms},
+      _item('r2', 'Ramesh Stores', 320),
+    ]);
+    await pumpApp(tester);
+    await tester.tap(find.text('2 detected entries to review'));
+    await tester.pumpAndSettle();
+
+    // Only the row with a message has the toggle, folded by default.
+    expect(find.text('Show message'), findsOneWidget);
+    expect(find.text(sms), findsNothing);
+
+    await tester.tap(find.text('Show message'));
+    await tester.pumpAndSettle();
+    expect(find.text(sms), findsOneWidget);
+    expect(find.byType(SelectableText), findsOneWidget);
+    expect(find.text('Hide message'), findsOneWidget);
+
+    await tester.tap(find.text('Hide message'));
+    await tester.pumpAndSettle();
+    expect(find.text(sms), findsNothing);
+    expect(find.text('Show message'), findsOneWidget);
+
+    // Saving the row never puts the text in the note.
+    final first = (tester.widgetList<ActionChip>(find.byType(ActionChip)).first.label as Text).data!;
+    await tester.tap(find.byTooltip('Add as $first').first);
+    await tester.pumpAndSettle();
+    expect(fake.labels.single['id'], 'r1');
+    expect(fake.labels.single['note'].toString(), isNot(contains('debited')));
+    expect(find.text('Show message'), findsNothing);
+  });
+
   testWidgets('review: tapping a row opens the form prefilled and saving clears it', (tester) async {
     final fake = _FakeSms(tester, queue: [_item('r2', 'Ramesh Stores', 320)]);
     await pumpApp(tester);

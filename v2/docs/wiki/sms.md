@@ -7,8 +7,12 @@ Two modes, both off by default, in Profile › Bank SMS detection:
 | Suggest (detection on) | "Add this entry?" notification; the form opens prefilled; you pick a category and save | D-005 |
 | Auto-add (also on, **experimental**) | Confident entries are saved by themselves with Undo/Change and marked **Auto** until checked; the rest go to Review detected entries and the notification asks "what was this for?" | D-029, D-030, D-031 |
 
-The message text is never logged, stored, uploaded or passed on. Auto-add
-keeps only the parsed fields: amount, direction, time, payee, bank and the
+The message text is never logged, uploaded or passed on, and is stored in one
+place only: inside a review item, on the phone, until that item is added,
+dismissed or pruned, so Review detected entries can show it behind **Show
+message** (D-034). It never reaches a model, a notification, Firestore or an
+entry note, and `sms_detection` is excluded from Android backup. Auto-added
+entries keep only the parsed fields: amount, direction, time, payee, bank and the
 last digits of the account (the UPI/reference number only as a hash, to drop
 repeats). Payee memory keys are salted hashes; phone numbers are never stored
 and are shown as "UPI xxxxx1234" (D-030).
@@ -27,7 +31,7 @@ and are shown as "UPI xxxxx1234" (D-030).
 | Native entry write (worker and notification actions; `SmsSave` decides the `autoAdded` marker) | `…/SmsEntryWriter.kt` |
 | Evening catch-up (about 20:30) | `…/SmsCatchUpWorker.kt` (`CatchUp`) |
 | Auto-add worker (native Firebase, duplicate check, write) | `…/SmsAutoAddWorker.kt`, `…/NativeFirebase.kt` |
-| Review list (parsed fields, 100 items, 30 days) | `…/SmsReviewQueue.kt` |
+| Review list (parsed fields + message text, D-034; 100 items, 30 days) | `…/SmsReviewQueue.kt` |
 | Notifications (private on the lock screen), Undo, category buttons, Reply | `…/SmsNotifications.kt`, `…/SmsActionReceiver.kt` |
 | Gemini Nano (foreground only) and its status (`NanoStatusMapper`); shared prompt and answer check (`NanoPrompt`) | `…/NanoCategoriser.kt` |
 | Category suggestions (D-032): `AiMode`, `CategorySuggester` (None, Cloud, Gemma, Nano), `Suggesters`, `AiSuggest` | `…/CategorySuggester.kt` |
@@ -49,7 +53,8 @@ SMS → SmsReceiver: detection + auto-add on, RECEIVE_SMS granted
       declined, OTP)? drop.   No amount? fall back to "Add this entry?"
     → payee identity (tel:/vpa:/name:) → salted hash; the raw value is dropped
     → SeenLog: same reference hash or fingerprint in 7 days? drop
-    → expedited SmsAutoAddWorker (parsed fields only)
+    → expedited SmsAutoAddWorker (parsed fields + text clipped to 2,000
+      chars, for the review item only; D-034)
 Worker → SmsCategoriser with the table the app pushed:
          remembered payee (D-030) → history ("expense:swiggy" → food)
          → canonical merchant's history → built-in default → none
@@ -59,7 +64,7 @@ Worker → SmsCategoriser with the table the app pushed:
                 autoAdded true (D-031), note
                 "Swiggy · HDFC XX1234"; notify "Added ₹1,499 expense ·
                 Swiggy → Food" [Undo] [Change → /edit/<id>]
-           no:  add to the review list; notify "₹150 to Ramesh K — what was
+           no:  add to the review list (with the text); notify "₹150 to Ramesh K — what was
                 this for?" [Transportation] [Food] [Reply] (D-030), or
                 "Review detected entry" → /sms/review when it cannot save
 Buttons → save natively, remember the payee, "Added … · Undo · Change"
@@ -71,7 +76,8 @@ App   → Home banner "N detected entries to review"; the review list asks
         the chosen model (D-032) for categories of payees the rules could
         not place (it never saves; AI rows have Approve); each row has a note field and quick category chips (one
         tap saves and remembers the payee), "Other…" or tapping opens the
-        form prefilled, swipe dismisses. Editing an SMS entry later updates
+        form prefilled, swipe dismisses, "Show message" unfolds the
+        original SMS (D-034). Editing an SMS entry later updates
         the payee memory; "Forget remembered payees" clears it.
 App   → auto-added entries show an "Auto" badge (confirmed ones "SMS");
         Home "N auto-added entries to check" (yours, last 30 days) opens the

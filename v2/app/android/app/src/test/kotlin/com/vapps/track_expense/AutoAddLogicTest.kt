@@ -155,6 +155,45 @@ class AutoAddLogicTest {
         assertEquals(emptyList<ReviewItem>(), ReviewQueueCodec.decode("garbage"))
     }
 
+    private val sampleSms = "Rs.1,499.00 debited from A/c XX1234 to VPA swiggy@icici (UPI Ref No 123456789012)."
+
+    @Test
+    fun reviewItemKeepsTheMessageOnlyWhenGiven() {
+        // D-034: the text rides in the queued item, round-trips and reaches the app.
+        val p = SmsParser.parseDetails("AD-HDFCBK", sampleSms)!!
+        val item = ReviewItem.from(p, 1_700_000_000_000L, null, "  $sampleSms\n")
+        assertEquals(sampleSms, item.message)
+        assertEquals(item, ReviewItem.fromJson(item.toJson()))
+        assertEquals(sampleSms, item.toMap()["message"])
+        assertEquals(listOf(item), ReviewQueueCodec.decode(ReviewQueueCodec.encode(listOf(item))))
+        // Older items (and blank text) carry none.
+        assertNull(ReviewItem.from(p, 1L, null).message)
+        assertNull(ReviewItem.from(p, 1L, null, "   ").message)
+        assertNull(ReviewItem.fromJson(JSONObject("{\"id\":\"x\",\"receivedAt\":1}")).message)
+        assertTrue(item.toMap().containsKey("message"))
+        assertNull(ReviewItem.from(p, 1L, null).toMap()["message"])
+        // Clipped to the limit.
+        assertEquals(ReviewItem.MAX_MESSAGE, ReviewItem.from(p, 1L, null, "x".repeat(5000)).message!!.length)
+        // The entry note never carries it.
+        assertFalse(item.note.orEmpty().contains("debited"))
+    }
+
+    @Test
+    fun queueEditsKeepTheMessageAndRemovalDropsIt() {
+        val now = 1_700_000_000_000L
+        val day = 24L * 60 * 60 * 1000
+        val a = ReviewItem("a", 10.0, "expense", null, null, now, null, null, message = "Rs 10 debited A")
+        val b = ReviewItem("b", 20.0, "expense", null, null, now - 31 * day, null, null, message = "Rs 20 debited B")
+        val items = listOf(a)
+        assertEquals("Rs 10 debited A", ReviewQueueCodec.update(items, "a", "food", "ai", "Gemini Flash").single().message)
+        assertEquals("Rs 10 debited A", ReviewQueueCodec.setWords(items, "a", "lunch").single().message)
+        assertFalse(ReviewQueueCodec.encode(ReviewQueueCodec.remove(items, "a")).contains("debited"))
+        // The 30-day prune takes the text with the item.
+        val pruned = ReviewQueueCodec.prune(listOf(a, b), now)
+        assertEquals(listOf("a"), pruned.map { it.id })
+        assertFalse(ReviewQueueCodec.encode(pruned).contains("debited B"))
+    }
+
     @Test
     fun reviewItemKeepsParsedFieldsOnly() {
         val p = SmsParser.parseDetails("AD-HDFCBK", "Rs.1,499.00 debited from A/c XX1234 to VPA swiggy@icici (UPI Ref No 123456789012).")!!
@@ -207,7 +246,17 @@ class AutoAddLogicTest {
         // The payee travels only as its salted hash.
         assertNull(hashed.payeeKey)
         assertFalse(data.keyValueMap.values.any { it.toString().contains("swiggy@icici") })
-        // Only parsed fields travel to the worker.
+        // Without a body, only parsed fields travel to the worker.
         assertFalse(data.keyValueMap.values.any { it.toString().contains("debited") })
+        assertNull(SmsAutoAddWorker.bodyOf(data))
+
+        // With one (D-034), the text travels clipped, for the review item only.
+        val withBody = SmsAutoAddWorker.toData(hashed, 1_700_000_000_000L, sampleSms)
+        assertEquals(hashed, SmsAutoAddWorker.fromData(withBody))
+        assertEquals(sampleSms, SmsAutoAddWorker.bodyOf(withBody))
+        val long = SmsAutoAddWorker.toData(hashed, 1L, "y".repeat(20_000))
+        assertEquals(ReviewItem.MAX_MESSAGE, SmsAutoAddWorker.bodyOf(long)!!.length)
+        // Well under WorkManager's 10 KB input limit.
+        assertTrue(long.toByteArray().size < 10 * 1024)
     }
 }

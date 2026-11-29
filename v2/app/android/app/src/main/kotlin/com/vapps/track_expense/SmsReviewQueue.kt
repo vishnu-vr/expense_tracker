@@ -6,7 +6,10 @@ import org.json.JSONObject
 
 /**
  * A detected entry waiting for the user in "Review detected entries".
- * Parsed fields only: the message text is never kept (D-005, D-029).
+ * Parsed fields, plus the original message text so the user can read it
+ * in the list (D-034). The text is kept on this phone only, inside this
+ * item, until the item leaves the queue (added, dismissed or pruned). It is
+ * never uploaded, logged, put in a notification or sent to a model.
  */
 data class ReviewItem(
     val id: String,
@@ -27,6 +30,11 @@ data class ReviewItem(
      * when the user approves it.
      */
     val aiModel: String? = null,
+    /**
+     * The original SMS text (D-034), at most [MAX_MESSAGE] chars; null for
+     * items queued before D-034. Shown only in "Review detected entries".
+     */
+    val message: String? = null,
 ) {
     /** The category came from a model (Cloud, Gemma or Nano) and waits for approval. */
     val isAiSuggestion: Boolean get() = categoryId != null && (categorySource == AI_SOURCE || categorySource == CategorySource.NANO.wire)
@@ -46,6 +54,7 @@ data class ReviewItem(
         payeeHash?.let { put("payeeHash", it) }
         words?.let { put("words", it) }
         aiModel?.let { put("aiModel", it) }
+        message?.let { put("message", it) }
     }
 
     fun toMap(): Map<String, Any?> = mapOf(
@@ -53,11 +62,18 @@ data class ReviewItem(
         "account" to account, "receivedAt" to receivedAt, "categoryId" to categoryId,
         "categorySource" to categorySource, "words" to words,
         "aiModel" to (aiModel ?: if (categorySource == CategorySource.NANO.wire) "Gemini Nano" else null),
+        "message" to message,
     )
 
     companion object {
         /** [categorySource] of a model's suggestion (D-032). */
         const val AI_SOURCE = "ai"
+
+        /** Longest message text kept (D-034); well under WorkManager's 10 KB input limit. */
+        const val MAX_MESSAGE = 2000
+
+        /** [body] trimmed and cut to [MAX_MESSAGE]; null when blank. Pure. */
+        fun clip(body: String?): String? = body?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_MESSAGE)
 
         fun fromJson(o: JSONObject) = ReviewItem(
             id = o.getString("id"),
@@ -71,9 +87,10 @@ data class ReviewItem(
             payeeHash = o.optString("payeeHash").ifEmpty { null },
             words = o.optString("words").ifEmpty { null },
             aiModel = o.optString("aiModel").ifEmpty { null },
+            message = o.optString("message").ifEmpty { null },
         )
 
-        fun from(sms: ParsedSms, receivedAt: Long, suggestion: Placement?) = ReviewItem(
+        fun from(sms: ParsedSms, receivedAt: Long, suggestion: Placement?, message: String? = null) = ReviewItem(
             id = "r$receivedAt-${(sms.refHash ?: sms.hashCode().toString()).take(6)}",
             amount = sms.amount,
             type = sms.type,
@@ -83,6 +100,7 @@ data class ReviewItem(
             categoryId = suggestion?.categoryId,
             categorySource = suggestion?.source?.wire,
             payeeHash = sms.payeeHash,
+            message = clip(message),
         )
     }
 }

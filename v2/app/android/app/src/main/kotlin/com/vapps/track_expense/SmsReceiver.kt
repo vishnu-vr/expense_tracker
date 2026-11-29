@@ -38,7 +38,7 @@ class SmsReceiver : BroadcastReceiver() {
             val sms = SmsParser.parseDetails(sender, body)?.withHashedPayee(PayeeMemory.salt(context)) ?: return
             if (sms.amount != null) {
                 if (SmsPrefs.seenBefore(context, sms, receivedAt, System.currentTimeMillis())) return
-                SmsAutoAddWorker.enqueue(context, sms, receivedAt)
+                SmsAutoAddWorker.enqueue(context, sms, receivedAt, body)
                 return
             }
             // No amount to save: fall back to the plain suggestion below.
