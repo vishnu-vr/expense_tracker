@@ -264,9 +264,11 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------- notifications
-    // Created by the onTransactionWritten trigger, and by the monthly report
+    // Created by the onTransactionWritten trigger, by the monthly report
     // job (`report_ready`, one per member with `recipientId`; the app hides
-    // other members' ones). A member may only add their own uid to `readBy`.
+    // other members' ones) and by the requestBalanceUpdate callable
+    // (`balance_request`, D-036). Never by a client. A member may only add
+    // their own uid to `readBy`.
     match /notifications/{notificationId} {
       allow read: if isHomeMember(resource.data.homeId);
       allow create, delete: if false;

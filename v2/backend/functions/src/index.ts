@@ -36,6 +36,7 @@ import { generateAllInsights } from "./handlers/insights";
 import { generateMonthlyReports as runMonthlyReports, generateReportHandler, refreshReportHandler, ReportDeps } from "./handlers/reports";
 import { joinHomeHandler } from "./handlers/join-home";
 import { leaveHomeHandler } from "./handlers/leave-home";
+import { requestBalanceUpdateHandler } from "./handlers/request-balance-update";
 import { suggestSmsCategoryHandler } from "./handlers/suggest-sms-category";
 import { sendNotificationPush } from "./handlers/notifications";
 import { syncTransactionEmbedding, writeTransactionNotification } from "./handlers/transactions";
@@ -55,6 +56,15 @@ export const joinHome = onCall(callable, (request) => joinHomeHandler(getFiresto
 
 /** leaveHome({}) -> {homeId, ownershipTransferredTo: string|null} */
 export const leaveHome = onCall(callable, (request) => leaveHomeHandler(getFirestore(), requireUid(request)));
+
+/**
+ * requestBalanceUpdate({targetUid}) -> {notificationId}
+ * Asks another member to update their account balances (D-036): writes a
+ * `balance_request` notification for them. Rate-limited per caller.
+ */
+export const requestBalanceUpdate = onCall(callable, (request) =>
+  requestBalanceUpdateHandler(getFirestore(), requireUid(request), request.data),
+);
 
 /** exportTransactionsCsv({from, to, timeZone}) -> {csv, filename, count} */
 export const exportTransactionsCsv = onCall(callable, (request) =>

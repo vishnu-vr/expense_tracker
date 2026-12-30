@@ -454,6 +454,9 @@ describe("notifications", () => {
   it("clients cannot create or delete notifications (the server trigger writes them)", async () => {
     await assertFails(addDoc(collection(db("alice"), "notifications"), { type: "transaction_added", message: "spam", homeId: "h1", createdBy: "alice", createdByName: "Alice", createdAt: when, readBy: [] }));
     await assertFails(deleteDoc(doc(db("alice"), "notifications/n1")));
+    // A balance request (D-036) only ever comes from the requestBalanceUpdate callable.
+    await assertFails(addDoc(collection(db("alice"), "notifications"), { type: "balance_request", title: "Update balances?", message: "Alice asks you to update your account balances.", recipientId: "bob", homeId: "h1", createdBy: "alice", createdByName: "Alice", createdAt: when, readBy: [] }));
+    await assertFails(setDoc(doc(db("alice"), "notifications/req1"), { type: "balance_request", recipientId: "bob", homeId: "h1", createdBy: "alice", createdAt: when, readBy: [] }));
   });
   it("the only client update is adding your own uid to readBy", async () => {
     await assertSucceeds(updateDoc(doc(db("bob"), "notifications/n1"), { readBy: arrayUnion("bob") }));

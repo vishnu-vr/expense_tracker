@@ -105,6 +105,22 @@ export const REPORTS = {
   narrativeLimits: { headline: 120, summary: 600, changes: 4, suggestions: 3, item: 240 },
 } as const;
 
+/**
+ * "Ask to update" balance requests between members (D-036). The request
+ * carries no enquiry details; the limits keep one member from pestering
+ * another's phone.
+ */
+export const BALANCE_REQUESTS = {
+  /** requestBalanceUpdate calls per user per India-time day (`aiRateLimits`, `balanceRequests`). */
+  dailyPerUser: 10,
+  /** Shortest time between two requests by the same user. */
+  minGapSeconds: 60,
+  /** The phone drops a request older than this, and FCM stops trying to deliver it. */
+  ttlHours: 24,
+  /** Characters of the asking member's name put in the notification. */
+  maxNameChars: 40,
+} as const;
+
 /** Display name of a model id ("Gemini Flash"), or the id itself when it is not a listed choice. */
 export function agentModelLabel(modelId: string): string {
   return AGENT_MODEL_CHOICES.find((c) => c.id === modelId)?.label ?? modelId.replace(/^[a-z-]+\//, "");

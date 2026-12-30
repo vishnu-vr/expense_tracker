@@ -14,7 +14,7 @@ This is the contract between the Flutter app (`v2/app`) and the backend (`v2/bac
 | `createdAt` | Timestamp | |
 | `homeId` | string | Pointer to the user's home. Rules only allow a value whose home lists the user in `memberIds`; the server additionally re-checks `memberIds` on every call. |
 
-Subcollection `users/{uid}/fcmTokens/{token}` — `{ token }` (doc id = the FCM token). Private to the user.
+Subcollection `users/{uid}/fcmTokens/{token}` — `{ token, platform: 'android'|'iOS'|…, balanceActions?: true, updatedAt }` (doc id = the FCM token). Private to the user. `balanceActions` is written by Android builds from 1.0.0 (17), which build the `balance_request` notification themselves (D-036); the server sends that type data-only to those tokens only.
 
 Access: read by self and by members of the same home (single `get`, or `where('homeId','==', myHomeId)`); create/update by self; no delete.
 
@@ -101,7 +101,7 @@ Note: a transaction created with a `createdAt` more than 24 h in the past is tre
 `{ month: 'YYYY-MM', homeId, questions, inputTokens, outputTokens, modelCalls, smsSuggestions?, smsInputTokens?, smsOutputTokens?, reports?, reportInputTokens?, reportOutputTokens?, updatedAt }`. Monthly assistant usage per household (month in Asia/Kolkata), incremented by `askAgent` after each successful answer and read by `getAdminDashboard`. `smsSuggestions` (items asked about) and `smsInputTokens` / `smsOutputTokens` are incremented by `suggestSmsCategory` (D-032) and are not part of the assistant's counts. `reports` (reports written) and `reportInputTokens` / `reportOutputTokens` are incremented by `generateReport`, `refreshReport` and the monthly job (D-033), also apart. Counts only, no text. No client access at all (D-025).
 
 ### `aiRateLimits/{YYYY-MM-DD}_{uid}` — server only
-`{ day: 'YYYY-MM-DD', uid, smsSuggestCalls?, reportCalls?, updatedAt }`. Daily per-user call counters (India-time day): `smsSuggestCalls` for `suggestSmsCategory` (limit `SMS_SUGGEST.dailyCallsPerUser`, 100); `reportCalls` for `generateReport` + `refreshReport` together (limit `REPORTS.dailyCallsPerUser`, 10; D-033). Counted before the model runs. No client access at all (D-032).
+`{ day: 'YYYY-MM-DD', uid, smsSuggestCalls?, reportCalls?, balanceRequests?, balanceRequestAtMs?, updatedAt }`. Daily per-user call counters (India-time day): `smsSuggestCalls` for `suggestSmsCategory` (limit `SMS_SUGGEST.dailyCallsPerUser`, 100); `reportCalls` for `generateReport` + `refreshReport` together (limit `REPORTS.dailyCallsPerUser`, 10; D-033); `balanceRequests` and the time of the last one for `requestBalanceUpdate` (limit `BALANCE_REQUESTS.dailyPerUser`, 10, and one per 60 s; D-036). Counted before the model runs or anything is written. No client access at all (D-032).
 
 ## Cloud Storage (default bucket `expense-tracker-v2-5c9fa.firebasestorage.app`, asia-south1)
 
@@ -119,7 +119,9 @@ Uploaded with `node scripts/model-storage.mjs upload <file>` (admin API, as the 
 
 or, for a monthly report (D-033): `{ type: 'report_ready', title: 'Your October report is ready', message, reportId, recipientId: uid, homeId, createdBy: 'system', createdByName: 'Track Expense', createdAt, readBy: [] }`, doc id `report_<homeId>_<YYYY-MM>_<uid>` (created once, so a rerun never notifies twice). The push goes only to `recipientId`, with `title`, and `data.route = /reports/<reportId>`; the app hides other members' `report_ready` docs from Activity (the rules still let any member read them; the text has no figures).
 
-Created by the server trigger on transaction create/update/delete and by the monthly report job (clients never create them). Clients may read (`where('homeId','==', myHomeId)`, `orderBy('createdAt','desc')`) and add **their own uid** to `readBy`; nothing else.
+or, when a member asks another to update their account balances (D-036): `{ type: 'balance_request', title: 'Update balances?', message: 'Priya asks you to update your account balances.', recipientId: uid, homeId, createdBy: uid, createdByName, createdAt, readBy: [] }`, auto id, written by the `requestBalanceUpdate` callable. Nothing about accounts, numbers or message text is in it. The push goes only to `recipientId`: Android tokens with `balanceActions: true` get a data-only, high-priority message (`data: { notificationId, type, homeId, recipientId, fromName, route: '/accounts' }`, TTL 24 h) and the phone builds the notification with its Update button; every other token gets a normal notification (`title`, `message`) with `data.route = /accounts`.
+
+Created by the server trigger on transaction create/update/delete, by the monthly report job and by `requestBalanceUpdate` (clients never create them). Clients may read (`where('homeId','==', myHomeId)`, `orderBy('createdAt','desc')`) and add **their own uid** to `readBy`; nothing else.
 
 ## Block (AI response blocks)
 
@@ -149,6 +151,7 @@ Source of truth: `functions/src/core/blocks.ts` (`BlockSchema`). At most 12 bloc
 |---|---|---|
 | `joinHome` | `{ displayId }` | `{ id, name, displayId, ownerId, memberIds }` |
 | `leaveHome` | `{}` | `{ homeId, ownershipTransferredTo: string \| null }` |
+| `requestBalanceUpdate` | `{ targetUid }` — another member of the caller's home (D-036) | `{ notificationId }` once the `balance_request` notification is written. `invalid-argument` for yourself or a malformed uid; `permission-denied` when the target is not in the caller's home; `failed-precondition` when the caller has no home; `resource-exhausted` after 10 requests per caller per India-time day or within 60 s of the last one (`aiRateLimits/{day}_{uid}`: `balanceRequests`, `balanceRequestAtMs`). Reads no `accounts` doc |
 | `exportTransactionsCsv` | `{ from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', timeZone }` | `{ csv, filename, count }` |
 | `askAgent` (streaming) | `{ threadId?, message, timeZone, model?, reply?, language? }` — `model` is a choice key (`flash`, `flash-lite`; `[a-z0-9-]{1,32}`, else `invalid-argument`); missing or unknown means the server default (D-027). `reply`: `'text'` (default) or `'voice'` (a short spoken answer comes first); `language`: `'en'` (default) or `'ml'` (Malayalam, amounts as digits) (D-028); any other value of either is `invalid-argument` | `{ threadId, messageId, blocks: Block[] }`; stream chunks `{ type:'status', text }` \| `{ type:'text', delta }` |
 | `suggestSmsCategory` | `{ items: [{ text, type: 'expense'\|'income', kind?: 'payee'\|'words' }], model? }` — 1–5 items; `text` is a payee name or the user's reply words, whitespace collapsed, 1–80 characters (never SMS text); `model` is a D-027 key, default and unknown → `flash-lite`; anything else is `invalid-argument` (D-032) | `{ suggestions: (categoryId \| null)[], model }` — one per item, only ids of the household's categories of that item's direction; `model` is the display name ("Gemini Flash-Lite"). `resource-exhausted` after 100 calls per user per India-time day; `unavailable` (generic message) when the model fails. Logs counts only |

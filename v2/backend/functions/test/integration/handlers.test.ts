@@ -15,10 +15,11 @@ import { exportTransactionsCsvHandler } from "../../src/handlers/export-csv";
 import { generateAllInsights, generateInsightsForHome } from "../../src/handlers/insights";
 import { joinHomeHandler } from "../../src/handlers/join-home";
 import { leaveHomeHandler } from "../../src/handlers/leave-home";
+import { requestBalanceUpdateHandler } from "../../src/handlers/request-balance-update";
 import { sendNotificationPush } from "../../src/handlers/notifications";
 import { suggestSmsCategoryHandler } from "../../src/handlers/suggest-sms-category";
 import { generateMonthlyReports, generateReportHandler, refreshReportHandler, ReportDeps } from "../../src/handlers/reports";
-import { REPORTS, resolveAgentModel } from "../../src/config";
+import { BALANCE_REQUESTS, REPORTS, resolveAgentModel } from "../../src/config";
 import { SMS_SUGGEST } from "../../src/config";
 import { syncTransactionEmbedding, writeTransactionNotification } from "../../src/handlers/transactions";
 
@@ -1029,5 +1030,87 @@ describe("expense reports (D-033)", () => {
     await db.doc("homes/h1/reports/monthly_2026-10").set({ kind: "monthly", createdAt: at("2026-11-01T01:30:00Z") });
     await generateInsightsForHome(db, { homeId: "h1", memberIds: ["alice", "bob"] }, "Asia/Kolkata", new Date("2026-11-02T01:30:00Z"));
     expect((await db.doc("homes/h1/insights/month_review_2026-10").get()).get("data.reportId")).toBe("monthly_2026-10");
+  });
+});
+
+// ---- ask a member to update balances (D-036) ---------------------------------
+
+describe("requestBalanceUpdate (D-036)", () => {
+  const T0 = new Date("2026-12-30T06:00:00Z");
+  const later = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
+
+  it("writes a balance_request notification for the other member only", async () => {
+    const { notificationId } = await requestBalanceUpdateHandler(db, "alice", { targetUid: "bob" }, T0);
+    const n = (await db.doc(`notifications/${notificationId}`).get()).data()!;
+    expect(n).toMatchObject({
+      type: "balance_request", title: "Update balances?", message: "Alice asks you to update your account balances.",
+      recipientId: "bob", homeId: "h1", createdBy: "alice", createdByName: "Alice", readBy: [],
+    });
+    expect(n.createdAt).toBeInstanceOf(Timestamp);
+    // Nothing about accounts or enquiries is in the request.
+    expect(Object.keys(n).sort()).toEqual(["createdAt", "createdBy", "createdByName", "homeId", "message", "readBy", "recipientId", "title", "type"]);
+  });
+
+  it("rejects yourself, someone outside the home, a caller without a home and a bad target", async () => {
+    expect(await code(requestBalanceUpdateHandler(db, "alice", { targetUid: "alice" }, T0))).toBe("invalid-argument");
+    expect(await code(requestBalanceUpdateHandler(db, "alice", { targetUid: "carol" }, T0))).toBe("permission-denied");
+    expect(await code(requestBalanceUpdateHandler(db, "carol", { targetUid: "bob" }, T0))).toBe("permission-denied");
+    expect(await code(requestBalanceUpdateHandler(db, "dave", { targetUid: "bob" }, T0))).toBe("failed-precondition");
+    expect(await code(requestBalanceUpdateHandler(db, "alice", {}, T0))).toBe("invalid-argument");
+    expect(await code(requestBalanceUpdateHandler(db, "alice", { targetUid: "a/b" }, T0))).toBe("invalid-argument");
+    expect(await code(requestBalanceUpdateHandler(db, "alice", null, T0))).toBe("invalid-argument");
+    expect((await db.collection("notifications").get()).size).toBe(0);
+  });
+
+  it("is rate-limited: one a minute and a daily cap per caller", async () => {
+    await requestBalanceUpdateHandler(db, "alice", { targetUid: "bob" }, T0);
+    expect(await code(requestBalanceUpdateHandler(db, "alice", { targetUid: "bob" }, later(0.5)))).toBe("resource-exhausted");
+    for (let i = 1; i < BALANCE_REQUESTS.dailyPerUser; i++) {
+      await requestBalanceUpdateHandler(db, "alice", { targetUid: "bob" }, later(i * 2));
+    }
+    expect(await code(requestBalanceUpdateHandler(db, "alice", { targetUid: "bob" }, later(60)))).toBe("resource-exhausted");
+    expect((await db.collection("notifications").get()).size).toBe(BALANCE_REQUESTS.dailyPerUser);
+    expect((await db.doc("aiRateLimits/2026-12-30_alice").get()).get("balanceRequests")).toBe(BALANCE_REQUESTS.dailyPerUser);
+    // Bob has his own allowance, and tomorrow is a new day.
+    expect(await code(requestBalanceUpdateHandler(db, "bob", { targetUid: "alice" }, later(60)))).toBe("ok");
+    expect(await code(requestBalanceUpdateHandler(db, "alice", { targetUid: "bob" }, later(24 * 60)))).toBe("ok");
+  });
+
+  it("the push is data-only for Android phones that can act on it, a normal notification elsewhere", async () => {
+    await db.doc("users/bob/fcmTokens/new-android").set({ token: "new-android", platform: "android", balanceActions: true });
+    await db.doc("users/bob/fcmTokens/old-android").set({ token: "old-android", platform: "android" });
+    await db.doc("users/bob/fcmTokens/iphone").set({ token: "iphone", platform: "iOS", balanceActions: true });
+    await db.doc("users/alice/fcmTokens/a").set({ token: "a", platform: "android", balanceActions: true });
+    const sent: any[] = [];
+    const messaging = { sendEach: async (m: any[]) => (sent.push(...m), { responses: m.map(() => ({ success: true })), successCount: m.length, failureCount: 0 }) };
+    const { notificationId } = await requestBalanceUpdateHandler(db, "alice", { targetUid: "bob" }, T0);
+    const doc = (await db.doc(`notifications/${notificationId}`).get()).data()!;
+    const r = await sendNotificationPush(db, messaging as any, notificationId, doc);
+    expect(r).toMatchObject({ recipientCount: 1, tokenCount: 3, successCount: 3 });
+
+    const by = Object.fromEntries(sent.map((m) => [m.token, m]));
+    expect(Object.keys(by).sort()).toEqual(["iphone", "new-android", "old-android"]); // never the asker
+    expect(by["new-android"].notification).toBeUndefined();
+    expect(by["new-android"]).toMatchObject({
+      data: { notificationId, type: "balance_request", route: "/accounts", homeId: "h1", recipientId: "bob", fromName: "Alice" },
+      android: { priority: "high", ttl: 24 * 3_600_000 },
+    });
+    for (const token of ["old-android", "iphone"]) {
+      expect(by[token].android).toBeUndefined();
+      expect(by[token]).toMatchObject({
+        notification: { title: "Update balances?", body: "Alice asks you to update your account balances." },
+        data: { type: "balance_request", route: "/accounts" },
+      });
+    }
+  });
+
+  it("other notification types still go out as ordinary notifications to every token", async () => {
+    await db.doc("users/bob/fcmTokens/new-android").set({ token: "new-android", platform: "android", balanceActions: true });
+    const sent: any[] = [];
+    const messaging = { sendEach: async (m: any[]) => (sent.push(...m), { responses: m.map(() => ({ success: true })), successCount: m.length, failureCount: 0 }) };
+    await sendNotificationPush(db, messaging as any, "n1", { homeId: "h1", createdBy: "alice", message: "Alice added", type: "transaction_added", transactionId: "t1" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].android).toBeUndefined();
+    expect(sent[0]).toMatchObject({ notification: { title: "Track Expense", body: "Alice added" }, data: { route: "/edit-transaction/t1" } });
   });
 });
