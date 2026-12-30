@@ -19,6 +19,8 @@ import java.time.Instant
  * - Auto-add on (D-029): the parsed fields (never the text) go to
  *   [SmsAutoAddWorker], which saves confident entries and queues the rest
  *   for review. Messages that are not completed transactions are dropped.
+ * - Balance sharing on (D-035): the balance a message states goes to
+ *   [BalanceWorker], in either mode. A balance-only message is never an entry.
  */
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -31,6 +33,15 @@ class SmsReceiver : BroadcastReceiver() {
         val sender = parts[0].originatingAddress.orEmpty()
         val body = parts.joinToString("") { it.messageBody.orEmpty() }
         val receivedAt = parts[0].timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
+
+        // Account balances (D-035): only the parsed fields (bank, last digits,
+        // balance, kind) are handed on, never the text. A message that only
+        // reports a balance stops here; one that also moved money continues.
+        if (SmsPrefs.isBalanceCapture(context)) {
+            val reading = BalanceParser.parse(sender, body)
+            if (reading != null) BalanceWorker.enqueue(context, reading, receivedAt)
+            if (reading?.balanceOnly == true) return
+        }
 
         if (SmsPrefs.isAutoAdd(context)) {
             // The payee identity (it may be a phone number) is hashed with this

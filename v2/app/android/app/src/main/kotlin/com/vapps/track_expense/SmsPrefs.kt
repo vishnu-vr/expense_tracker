@@ -39,6 +39,17 @@ object SeenLog {
     )
 }
 
+/**
+ * The time of the last balance reading written per account (D-035), so a late
+ * or repeated message never overwrites a newer one. Pure, for unit tests.
+ */
+object BalanceLog {
+    fun isNewer(seen: Map<String, Long>, accountId: String, at: Long): Boolean =
+        (seen[accountId] ?: Long.MIN_VALUE) < at
+
+    fun record(seen: Map<String, Long>, accountId: String, at: Long): Map<String, Long> = seen + (accountId to at)
+}
+
 /** Settings shared between the app UI, the SMS receiver and the auto-add worker. */
 object SmsPrefs {
     const val FILE = "sms_detection"
@@ -50,6 +61,9 @@ object SmsPrefs {
     private const val LAST_CATCH_UP = "last_catch_up_day"
     private const val AI_MODE = "ai_mode"
     private const val CLOUD_MODEL = "ai_cloud_model"
+    private const val BALANCES = "balance_capture"
+    private const val BALANCE_AT = "balance_at"
+    private const val BALANCE_IGNORED = "balance_ignored"
     private const val LAST_HASH = "last_hash"
     private const val LAST_AT = "last_at"
     private const val DEDUPE_WINDOW_MS = 30_000L
@@ -87,6 +101,38 @@ object SmsPrefs {
     fun cloudModel(context: Context): String = CloudModel.clean(prefs(context).getString(CLOUD_MODEL, null))
 
     fun setCloudModel(context: Context, key: String?) = prefs(context).edit().putString(CLOUD_MODEL, CloudModel.clean(key)).apply()
+
+    /** "Share account balances with home" (D-035). Off by default; needs detection on too. */
+    fun isBalanceCapture(context: Context) = prefs(context).getBoolean(BALANCES, false)
+
+    fun setBalanceCapture(context: Context, on: Boolean) = prefs(context).edit().putBoolean(BALANCES, on).apply()
+
+    private fun balanceLog(context: Context) = SeenLog.decode(prefs(context).getString(BALANCE_AT, null))
+
+    /** True when no reading at or after [at] was written for this account from this phone. */
+    fun balanceIsNewer(context: Context, accountId: String, at: Long) = BalanceLog.isNewer(balanceLog(context), accountId, at)
+
+    /** True when this phone has written this account before. */
+    fun balanceKnown(context: Context, accountId: String) = balanceLog(context).containsKey(accountId)
+
+    @Synchronized
+    fun setBalanceAt(context: Context, accountId: String, at: Long) {
+        val next = BalanceLog.record(balanceLog(context), accountId, at)
+        prefs(context).edit().putString(BALANCE_AT, SeenLog.encode(next)).commit()
+    }
+
+    /** Accounts the owner chose to stop tracking on this phone: never recreated from a message. */
+    fun ignoredBalanceAccounts(context: Context): Set<String> =
+        prefs(context).getStringSet(BALANCE_IGNORED, emptySet()).orEmpty().toSet()
+
+    @Synchronized
+    fun ignoreBalanceAccount(context: Context, accountId: String) {
+        prefs(context).edit().putStringSet(BALANCE_IGNORED, ignoredBalanceAccounts(context) + accountId).commit()
+        val log = balanceLog(context) - accountId
+        prefs(context).edit().putString(BALANCE_AT, SeenLog.encode(log)).commit()
+    }
+
+    fun clearIgnoredBalanceAccounts(context: Context) = prefs(context).edit().remove(BALANCE_IGNORED).apply()
 
     fun table(context: Context): CategoryTable = CategoryTable.decode(prefs(context).getString(TABLE, null))
 

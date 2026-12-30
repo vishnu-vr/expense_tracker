@@ -101,6 +101,20 @@ class MainActivity : FlutterActivity() {
                         SmsPrefs.setCloudModel(this, call.argument<String>("model"))
                         result.success(status())
                     }
+                    // Account balances from bank messages (D-035).
+                    "setBalanceCapture" -> {
+                        SmsPrefs.setBalanceCapture(this, call.argument<Boolean>("enabled") == true)
+                        result.success(status())
+                    }
+                    // "Stop tracking": this phone never recreates the account from a message.
+                    "ignoreBalanceAccount" -> {
+                        call.argument<String>("id")?.takeIf { it.isNotBlank() }?.let { SmsPrefs.ignoreBalanceAccount(this, it) }
+                        result.success(status())
+                    }
+                    "clearIgnoredBalanceAccounts" -> {
+                        SmsPrefs.clearIgnoredBalanceAccounts(this)
+                        result.success(status())
+                    }
                     "gemmaStatus" -> scope.launch { result.success(gemma { }) }
                     "gemmaDownload" -> scope.launch { result.success(gemma { GemmaModel.download(this@MainActivity) }) }
                     "gemmaCancel" -> scope.launch { result.success(gemma { GemmaModel.cancel(this@MainActivity) }) }
@@ -162,6 +176,8 @@ class MainActivity : FlutterActivity() {
         "rememberedPayees" to PayeeMemory.count(this),
         "aiMode" to SmsPrefs.aiMode(this).wire,
         "cloudModel" to SmsPrefs.cloudModel(this),
+        "balanceCapture" to SmsPrefs.isBalanceCapture(this),
+        "ignoredBalanceAccounts" to SmsPrefs.ignoredBalanceAccounts(this).size,
         "smsGranted" to granted(Manifest.permission.RECEIVE_SMS),
         "notificationsGranted" to
             (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)),

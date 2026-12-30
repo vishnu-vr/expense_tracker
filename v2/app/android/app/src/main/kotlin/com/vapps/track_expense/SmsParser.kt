@@ -55,6 +55,8 @@ data class ParsedSms(
  * the amount and direction. Ported from the original app's SmsReceiver.java,
  * with two guards added: one-time-password messages are ignored, and a
  * currency token must start a word (so "hours 2" is not read as "rs 2").
+ * A stated balance or card limit is stepped around ([BalanceParser], D-035):
+ * it is never the amount, and a balance-only message is not a transaction.
  *
  * [parseDetails] adds what auto-add needs (D-029): payee, bank, account
  * last digits and a reference hash, from templates for common HDFC, ICICI,
@@ -70,11 +72,11 @@ object SmsParser {
         "a/c", "acct", "account", " card", "txn", "transaction", "transfer", "paid", "payment",
     )
     private val currencyHints = listOf("inr", "rs.", "rs ", "₹")
-    private val otpWords = listOf("otp", "one time password", "one-time password", "verification code")
+    internal val otpWords = listOf("otp", "one time password", "one-time password", "verification code")
     private val creditWords = listOf("credited", "received", "deposited", "refund")
 
-    private const val NUMBER = "([0-9][0-9,]*(?:\\.\\d{1,2})?)"
-    private const val CURRENCY = "(?:(?<![a-z])rs\\.?|(?<![a-z])inr|₹)"
+    internal const val NUMBER = "([0-9][0-9,]*(?:\\.\\d{1,2})?)"
+    internal const val CURRENCY = "(?:(?<![a-z])rs\\.?|(?<![a-z])inr|₹)"
     private val amountPatterns = listOf(
         // "INR 149.00", "Rs. 149", "Rs.149", "₹149", "INR.149.00"
         Regex("$CURRENCY[\\s.:]*$NUMBER", RegexOption.IGNORE_CASE),
@@ -85,7 +87,7 @@ object SmsParser {
     )
 
     /** SBI UPI writes no currency: "debited by 1499.0", "credited by 500". Details only. */
-    private val bareAmount =
+    internal val bareAmount =
         Regex("(?:debited|credited)\\s+(?:by|for|with)\\s+$CURRENCY?\\s*$NUMBER", RegexOption.IGNORE_CASE)
 
     fun parse(body: String?): SmsSuggestion? {
@@ -97,8 +99,13 @@ object SmsParser {
         val hasCurrency = currencyHints.any { text.contains(it) }
         if (!transactional && !hasCurrency) return null
 
+        // A message that only reports a balance is not an entry, and a stated
+        // balance or card limit is never the amount (D-035).
+        val balance = BalanceParser.scan(body)
+        if (balance?.balanceOnly == true) return null
+
         val type = if (creditWords.any { text.contains(it) }) "income" else "expense"
-        return SmsSuggestion(extractAmount(body), type)
+        return SmsSuggestion(extractAmount(if (balance == null) body else BalanceParser.strip(body)), type)
     }
 
     fun extractAmount(body: String): Double? {
@@ -124,7 +131,7 @@ object SmsParser {
         "payment request", "auto-pay", "autopay scheduled", "mandate", "failed", "declined",
         "reversed", "could not be", "unsuccessful",
     )
-    private val definiteWords = Regex(
+    internal val definiteWords = Regex(
         "\\b(debited|credited|spent|sent|paid|withdrawn|received|deposited|transferred|" +
             "debit by transfer|has a debit|refunded|purchase of)\\b",
         RegexOption.IGNORE_CASE,
@@ -152,7 +159,7 @@ object SmsParser {
             else -> "income"
         }
         val amount = basic.amount
-            ?: bareAmount.find(body)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.takeIf { it > 0 }
+            ?: bareAmount.find(BalanceParser.strip(body))?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.takeIf { it > 0 }
         val payee = extractPayee(body, type)
         val merchant = payee?.display
         return ParsedSms(

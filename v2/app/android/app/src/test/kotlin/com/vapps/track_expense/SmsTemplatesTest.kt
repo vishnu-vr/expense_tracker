@@ -252,4 +252,47 @@ class SmsTemplatesTest {
         assertEquals("SBI", SmsParser.bankFrom("+919876543210", "Rs 50 debited -SBI"))
         assertNull(SmsParser.bankFrom("+919876543210", "Rs 50 debited"))
     }
+
+    // ------------------------------------------------------------ balances (D-035)
+
+    @Test
+    fun balanceOnlyMessageIsNotAnEntry() {
+        val bodies = listOf(
+            "Avl Bal in HDFC Bank A/c XX1234 as on 30-DEC-26 is INR 12,345.67. Cheques are subject to clearing.",
+            "Dear Customer, Available Balance for A/c XX567 is Rs 8,200.50 as on 30-Dec-26.",
+            "Your Kotak Bank AC X5678 Bal: Rs.5,000 as on 30-12-26.",
+            "Available Credit Limit on HDFC Bank Card 5678 is Rs.1,20,000",
+        )
+        for (b in bodies) {
+            assertNull("suggested: $b", SmsParser.parse(b))
+            assertNull("parsed: $b", SmsParser.parseDetails("AD-HDFCBK", b))
+        }
+    }
+
+    @Test
+    fun balanceFirstMessageKeepsTheRightAmount() {
+        check(
+            "AD-HDFCBK",
+            "A/c XX1234 Avl Bal Rs 8,501.00. Rs 1,499.00 debited to VPA swiggy@icici on 10-11-26 (UPI Ref No 123456789012).",
+            Expect(1499.0, "expense", "Swiggy", "HDFC", "1234", true),
+        )
+        assertEquals(1499.0, SmsParser.parse("Avl Bal: INR 8,501.00. INR 1,499.00 spent on card XX1234 at AMAZON")!!.amount!!, 0.001)
+        // SBI writes no currency on the amount: the balance is still not it.
+        val sbi = SmsParser.parseDetails("AD-SBIINB", "Avl Bal Rs 8501.00. A/C X1234 debited by 1499.0 on date 10Nov26 trf to SWIGGY Refno 123456789012.-SBI")
+        assertEquals(1499.0, sbi!!.amount!!, 0.001)
+    }
+
+    @Test
+    fun aMessageWithMoneyMovedAndABalanceStillSuggestsEvenWithoutAnAmount() {
+        // The balance is never offered as the amount.
+        val s = SmsParser.parse("Your A/c XX1234 has been debited. Avl Bal Rs 500.00")
+        assertNotNull(s)
+        assertNull(s!!.amount)
+    }
+
+    @Test
+    fun minimumBalanceNoticesParseAsBefore() {
+        // Not a balance reading, so nothing about them changes.
+        assertEquals(10000.0, SmsParser.parse("Maintain minimum balance of Rs 10,000 in your account")!!.amount!!, 0.001)
+    }
 }
