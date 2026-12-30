@@ -9,6 +9,49 @@ entry), **Proposed** (not yet agreed).
 
 ---
 
+## D-035 · Account balances shared with the home (amends D-005, D-029)
+**2026-12-30 · Accepted · owner request · experimental · amends D-005, D-029**
+
+Members want to see every member's account balances. v2 had no account or
+balance concept, and a balance-only SMS was misread as an expense. Details in
+[accounts.md](accounts.md).
+- **Capture.** The balance is read from arriving bank SMS on Android, with
+  no new permission (`RECEIVE_SMS` only; no `READ_SMS`, no `SEND_SMS`).
+  `BalanceParser` finds a bank balance or a card's available limit and needs
+  both a bank and the last digits, from a sender id; otherwise the reading is
+  dropped rather than guessed. Off until the member turns on **Share account
+  balances with home**.
+- **What leaves the phone (amends D-005, D-029).** Until now nothing derived
+  from an SMS left the phone except an entry the user or auto-add saved. Now
+  the bank, last digits, balance or limit, kind and time are uploaded to
+  `homes/{homeId}/accounts/{id}` with one `history/{yyyyMMdd}` doc per day.
+  Never the message text: the worker has no input for it and the rules allow
+  those fields only. Nothing is logged.
+- **Sharing.** Every member of the home reads every account; only the member
+  in `ownerId` writes or deletes it. `leaveHome` deletes the leaver's
+  accounts and history. SMS accounts use the deterministic id
+  `{uid}_{kind}_{bank}_{last4}` so the phone can `set(merge)` offline.
+- **Scope.** Bank accounts, credit cards (available limit, shown apart and
+  kept out of the household total), accounts kept by hand, and daily history.
+  iPhone members have manual accounts only.
+- **Parser.** A stated balance is never the amount, and a balance-only
+  message is no longer an entry (`parse` and `parseDetails` return null),
+  whether or not sharing is on.
+- **Refresh.** A per-account button opens the dialer or SMS app with the
+  bank's own enquiry number; the user sends it. Only numbers read on the
+  bank's own website are listed (10 banks on 2026-12-30; HDFC and SBI are not
+  among them yet).
+- **AI.** Balances are never read by the assistant, reports, insights or any
+  prompt (D-032 stands).
+- **Placement.** A Balances card on Home once the home has an account, its
+  own `/accounts` screen, and a Profile row so the first account can be added.
+- Rules out: storing or uploading message text, an `accountId` on
+  transactions (D-008 stands), reading the SMS inbox, sending an SMS or
+  placing a call from the app, guessing an account from a partial message,
+  and any AI use of balances.
+
+---
+
 ## D-034 · Review items keep the SMS text on the phone until reviewed (amends D-005)
 **2026-11-30 · Accepted · owner request · experimental · amends D-005, D-029**
 

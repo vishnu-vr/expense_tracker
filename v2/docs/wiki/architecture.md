@@ -52,7 +52,7 @@ Firebase.
 | `app/router.dart` | go_router; redirects follow the session (splash → login → onboarding → app) |
 | `app/backend.dart` | Run-mode selection, Firebase init, App Check |
 | `core/domain` | Models and logic ported from v1 (insights, budgets, recurring bills, note grouping, trends, CSV) |
-| `core/data` | `HouseholdRepository`, `SessionRepository`, `AgentRepository`, `AgentHistoryRepository` (past conversations), `AdminRepository` (billing dashboard), SMS channel, demo + Firebase implementations |
+| `core/data` | `HouseholdRepository`, `SessionRepository`, `AgentRepository`, `AgentHistoryRepository` (past conversations), `AdminRepository` (billing dashboard), `ReportsRepository`, `AccountsRepository` (balances, D-035), SMS channel, demo + Firebase implementations |
 | `core/theme`, `core/widgets`, `core/format` | Design tokens, shared widgets, money/date formatting and masking |
 | `features/<screen>` | One folder per screen |
 | `firebase_options.dart` | Client config for the v2 project (public identifiers, not secrets) |
@@ -102,6 +102,14 @@ export it returns `billing.configured: false` and the setup steps show.
 and permissions → `SmsParser` (ignores OTPs) → notification with
 `trackexpense://app/add?type=&amount=&date=` → go_router opens the prefilled
 form.
+
+**Account balances (D-035).** Bank SMS → `SmsReceiver` (sharing on) →
+`BalanceParser` → `BalanceWorker` writes `homes/{homeId}/accounts/{id}` and
+the day's `history` doc natively (parsed fields only, queued offline) →
+rules check the owner and the field allowlist → every member's
+`accountsProvider` stream → Home card, `/accounts`, `/accounts/:id`. Manual
+accounts go through `AccountsRepository` instead. No function, prompt or
+report reads balances. See [accounts.md](accounts.md).
 
 ## Where to look for the contract
 

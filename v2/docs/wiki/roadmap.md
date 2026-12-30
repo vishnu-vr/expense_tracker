@@ -1,6 +1,6 @@
 # Roadmap and open items
 
-Updated 2026-11-23. The approved plan lives in the owner's Claude Code plans
+Updated 2026-12-30. The approved plan lives in the owner's Claude Code plans
 folder; this page is the working copy.
 
 ## Done
@@ -25,6 +25,11 @@ folder; this page is the working copy.
   written. Rules and functions deployed and the narrative eval run
   2026-11-23 (Flash and Flash-Lite 10/10 after raising the output cap;
   [reports.md](reports.md)).
+- Account balances (D-035, experimental, branch `exp/account-balances`,
+  build 1.0.0 (16), not distributed or deployed yet): balances read from
+  bank SMS on Android and shared with the home, cards, manual accounts,
+  daily history, a Refresh shortcut for 10 banks
+  ([accounts.md](accounts.md)).
 - Google sign-in enabled and wired in the app; reaches Google's sign-in screen
   on Android.
 
@@ -42,6 +47,9 @@ folder; this page is the working copy.
 | Go-ahead to deploy `getAdminDashboard` (shows SMS suggestion counts) and the Firestore rules for `aiRateLimits` (the live rules already deny it by default) (D-032) | Production deploys |
 | Try category suggestions on your S24 Ultra: Cloud vs Gemma on a few unfamiliar shops and replies, and Gemma's speed (testing.md steps 20–24) | A real phone and real payments |
 | Run the manual reports checklist on your phone with build 1.0.0 (14): last month vs the month before against the Ledger, open from the push on the 1st (testing.md, D-033) | Real data and a real phone |
+| Real balance SMS samples from both members' banks, with amounts and digits changed (balance enquiry replies and payment messages that state a balance; D-035) | The balance wording is from public formats; without real messages capture may miss some banks |
+| Go-ahead to deploy the Firestore rules for `accounts` and the `leaveHome` change to `prod` (D-035) | A production deploy; until then Balances cannot load or save in the distributed build |
+| HDFC and SBI balance-enquiry numbers, read from the bank's own page or app, for the Refresh button (D-035) | Their sites could not be read automatically, and SBI's pages disagree |
 | Turn on the Cloud Billing export to BigQuery (dataset `billing_export`, US multi-region; D-024) | Only a billing account admin can, in the console; see operations.md › Billing dashboard |
 
 ## Next up (in order)

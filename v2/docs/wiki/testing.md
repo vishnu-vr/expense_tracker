@@ -7,10 +7,10 @@ on every change; run the slow ones before a deploy or release.
 |---|---|---|---|
 | Dart logic | `cd v2/app && flutter test test/core` | Ported v1 maths, note grouping (byte-for-byte against the original TypeScript), Firestore mapping and repository behaviour (fake Firestore) | seconds |
 | Widget / flow | `cd v2/app && flutter test test/features test/app` | Every screen's main flows on the demo household, routing by session, privacy masking, SMS screen and deep link | seconds |
-| Kotlin | `cd v2/app/android && ./gradlew :app:testDebugUnitTest` | SMS parser cases (OTP ignored, amounts, credit/debit), per-bank auto-add templates, promo/reminder rejection, merchant key vectors shared with Dart, confidence decision, 7-day dedupe, duplicate check, review queue limits, Nano answer validation; category suggestions (D-032): setting and choice, what is sent, answers checked, AI never saves, download with resume and hash against a local server, download states, memory gate | ~1 min |
+| Kotlin | `cd v2/app/android && ./gradlew :app:testDebugUnitTest` | SMS parser cases (OTP ignored, amounts, credit/debit), per-bank auto-add templates, promo/reminder rejection, merchant key vectors shared with Dart, confidence decision, 7-day dedupe, duplicate check, review queue limits, Nano answer validation; balances (D-035): per-bank balance and card-limit wording, what is not a balance, balance-only messages no longer entries, balance-first messages keep the amount, written fields, newest-reading guard; category suggestions (D-032): setting and choice, what is sent, answers checked, AI never saves, download with resume and hash against a local server, download states, memory gate | ~1 min |
 | On-device | `cd v2/app && flutter test integration_test` (emulator or phone connected) | The real app boots, adds an entry, finds it, opens each tab | ~2 min |
 | Backend unit | `cd v2/backend/functions && npm test` | Agent tools, insight detectors, golden answers, proposals, migration transform, agent loop with a scripted model; reports (D-033): every section on fixtures (empty and income-only months, a member with no spend, refunds, different lengths, month to date, average with a missing month, the 366-day limit), the number guard, retry and template | seconds |
-| Rules + handlers | `cd v2/backend/functions && npm run test:rules:emulator` | Firestore and Storage rules allow/deny (Firestore + Storage emulators), every handler against the Firestore emulator (incl. `suggestSmsCategory`: validation, category check, usage, rate limit, no text in logs; reports: callable auth and validation, another household cannot read or refresh, rate limit, caller's model, template fallback, monthly job run twice → one report and one notification per member, push to the recipient only) | ~1 min |
+| Rules + handlers | `cd v2/backend/functions && npm run test:rules:emulator` | Firestore and Storage rules allow/deny (Firestore + Storage emulators), every handler against the Firestore emulator (incl. `suggestSmsCategory`: validation, category check, usage, rate limit, no text in logs; account balances (D-035): members read, owner-only writes, field allowlist, history follows its owner, `leaveHome` deletes the leaver's accounts; reports: callable auth and validation, another household cannot read or refresh, rate limit, caller's model, template fallback, monthly job run twice → one report and one notification per member, push to the recipient only) | ~1 min |
 | Live smoke | `cd v2/backend && node scripts/smoke-live.mjs` | The deployed project: rules, triggers, embeddings, one real assistant answer, one SMS category suggestion for made-up text, Storage rules; cleans up after itself, including `aiRateLimits` (`--cleanup` sweeps leftovers) | ~1 min, tiny cost |
 | Report narrative eval | `cd v2/backend/functions && npm run eval:reports -- --model <id>[,<id>]` (same token setup) | Ten fixture reports through the writer: number-guard pass rate (first try / after retry / template), latency, tokens; read the narratives in the results file (D-033). Not run yet | ~2 min, billed |
 | Model eval | `cd v2/backend/functions && npm run eval -- --model <id>` (token setup: [operations.md](operations.md#run-the-model-eval)) | Assistant accuracy on 43 golden questions (35 typed English + 8 voice/Malayalam, D-028); last: gemini-3.8-flash 35/35 on the original 35 | ~6 min, billed |
@@ -83,6 +83,29 @@ On the phone, against the live project, after the backend deploy:
 6. On the 1st (or with `npm run monthly-report … --execute` for your home):
    the push "Your … report is ready" opens the report, only on your own
    phone(s) per member, and Home › For you's month review opens it too.
+
+## Manual account balances checklist (D-035)
+
+Needs the rules and `leaveHome` deployed, two members signed in to the live
+project, and an Android phone with detection on. Not run yet.
+
+1. Profile › Bank SMS detection: **Share account balances with home** is off.
+   Send a balance SMS (accounts.md › Testing by hand): nothing appears.
+2. Turn it on, send it again: Home shows the **Balances** card; `/accounts`
+   lists "HDFC ··1234" under You with the right amount and "Updated today".
+   No "Add this entry?" notification and no review item.
+3. Send a payment SMS that also states a balance: the entry is handled as
+   before with the payment's amount, and the account's balance updates.
+4. The second member (any platform) sees the account under your name, with
+   no rename, Refresh or Stop tracking.
+5. Rename it; send another balance SMS: the name stays, the balance changes.
+6. Add a manual account, edit its balance: the total and today's history row
+   follow. Hide amounts masks every figure.
+7. On an account of a listed bank, Refresh › Missed call opens the dialer
+   with the number filled in; Send SMS opens the SMS app with the text.
+8. Stop tracking: the account disappears for both members; the same SMS
+   does not bring it back until "Track stopped accounts again".
+9. A member leaves the home: their accounts disappear for the others.
 
 ## Manual SMS auto-add checklist (D-029, D-030, D-031)
 
@@ -159,6 +182,14 @@ an emulator signed in to the live project (see [sms.md](sms.md)).
 24. Switch between Cloud and Gemma on the same payees and compare.
 
 ## Known gaps
+
+- Account balances (D-035): `BalanceWorker`'s native write has only unit
+  tests on its pure parts (parser, fields, guard); demo and emulator builds
+  have no Firebase ids, so receiver → worker → Firestore has never run. The
+  rules are tested on the emulator but not deployed. `ledger_entry_test`
+  "adding an entry…" fails whenever the real month differs from the test
+  clock's (November 2026), because the entry form's default date is the real
+  clock; it predates D-035.
 
 - `FunctionsAgentRepository` (the streaming client) and
   `FirebaseSessionRepository` have no automated tests; they were exercised by

@@ -1,11 +1,18 @@
 # Bank SMS detection and auto-add (Android)
 
+Account balances read from the same messages have their own page:
+[accounts.md](accounts.md) (D-035).
+
 Two modes, both off by default, in Profile › Bank SMS detection:
 
 | Mode | What happens | Decision |
 |---|---|---|
 | Suggest (detection on) | "Add this entry?" notification; the form opens prefilled; you pick a category and save | D-005 |
 | Auto-add (also on, **experimental**) | Confident entries are saved by themselves with Undo/Change and marked **Auto** until checked; the rest go to Review detected entries and the notification asks "what was this for?" | D-029, D-030, D-031 |
+
+A third switch, **Share account balances with home** (off by default,
+D-035), uploads the balance a message states: bank, last digits, balance and
+time, never the text. It works in either mode.
 
 The message text is never logged, uploaded or passed on, and is stored in one
 place only: inside a review item, on the phone, until that item is added,
@@ -23,6 +30,7 @@ and are shown as "UPI xxxxx1234" (D-030).
 |---|---|
 | Receiver (system broadcast only, `BROADCAST_SMS`) | `app/android/app/src/main/kotlin/com/vapps/track_expense/SmsReceiver.kt` |
 | Parser: suggestion `parse`, auto-add `parseDetails` (templates) | `…/SmsParser.kt` |
+| Balance in a message (D-035): stepped around by the amount parser; captured when sharing is on | `…/BalanceParser.kt`, `…/BalanceWorker.kt`, `…/BalanceWriter.kt` |
 | Merchant key (same as Dart) | `…/MerchantKey.kt` ↔ `app/lib/core/domain/sms_categories.dart`, vectors in `app/test/fixtures/merchant_key_vectors.json` |
 | Toggles, table, 7-day dedupe (`SeenLog`) | `…/SmsPrefs.kt` (SharedPreferences `sms_detection`) |
 | Lookup table + confidence decision, quick suggestions, reply guess, note rule | `…/CategoryTable.kt` (`SmsCategoriser`, `QuickSuggest`, `ReplyCategoriser`, `SmsNote`) |
@@ -49,6 +57,8 @@ and are shown as "UPI xxxxx1234" (D-030).
 
 ```
 SMS → SmsReceiver: detection + auto-add on, RECEIVE_SMS granted
+    → balance sharing on: the stated balance goes to BalanceWorker (D-035);
+      a balance-only message stops here
     → parseDetails: not a completed transaction (promo, "is due", request,
       declined, OTP)? drop.   No amount? fall back to "Add this entry?"
     → payee identity (tel:/vpa:/name:) → salted hash; the raw value is dropped
@@ -149,7 +159,9 @@ account-to-account). Payees that are phone-number UPI handles are shown as
 
 Parser rules shared with suggestions (from v1, two fixes): a message passes
 if it has a transaction word (debit, credit, UPI, a/c, txn…) or a currency
-hint (INR, Rs, ₹). Currency tokens must start a word. India only.
+hint (INR, Rs, ₹). Currency tokens must start a word. India only. A stated
+balance or card limit ("Avl Bal Rs …", "Avl Lmt …") is never the amount, and a
+message that only reports a balance is not a transaction at all (D-035).
 
 ## Testing by hand
 
