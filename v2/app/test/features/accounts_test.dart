@@ -107,8 +107,11 @@ void main() {
     expect(find.text('Today'), findsOneWidget);
     expect(find.text('Yesterday'), findsOneWidget);
     expect(find.byTooltip('Rename account'), findsOneWidget);
-    // HDFC's enquiry number could not be confirmed, so there is no Refresh.
-    expect(find.text('Refresh'), findsNothing);
+    // HDFC is not in the built-in table: no missed call, but on Android the
+    // owner can still send an enquiry they type in themselves (D-036).
+    expect(find.text('Refresh'), findsOneWidget);
+    expect(find.text('Missed call'), findsNothing);
+    expect(find.text('Send SMS'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Stop tracking'), 300, scrollable: find.byType(Scrollable).first);
     await shot(tester, 'account');
 
@@ -122,25 +125,257 @@ void main() {
     expect(find.text('Only Rohan can change or remove this account.'), findsOneWidget);
   });
 
-  testWidgets('Refresh opens the dialer or the SMS app with the bank\'s enquiry filled in', (tester) async {
+  testWidgets('off Android, Refresh opens the dialer or the SMS app with the bank\'s enquiry filled in', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final opened = <String>[];
-    await pumpApp(tester, overrides: [
-      linkOpenerProvider.overrideWithValue((uri) async {
-        opened.add(uri.toString());
-        return !uri.isScheme('sms');
-      }),
-    ]);
-    await _open(tester, '/accounts/u1_card_icici_5678');
+    try {
+      await pumpApp(tester, overrides: [
+        linkOpenerProvider.overrideWithValue((uri) async {
+          opened.add(uri.toString());
+          return !uri.isScheme('sms');
+        }),
+      ]);
+      await _open(tester, '/accounts/u1_card_icici_5678');
 
-    expect(find.text('AVAILABLE LIMIT'), findsOneWidget);
-    expect(find.text('Not counted in the household total.'), findsOneWidget);
-    expect(find.textContaining('only works from the number registered with the bank'), findsOneWidget);
+      expect(find.text('AVAILABLE LIMIT'), findsOneWidget);
+      expect(find.text('Not counted in the household total.'), findsOneWidget);
+      expect(find.textContaining('only works from the number registered with the bank'), findsOneWidget);
 
-    await tapVisible(tester, find.text('Missed call'));
-    expect(opened, ['tel:9594612612']);
-    await tapVisible(tester, find.text('Send SMS'));
-    expect(opened.last, 'sms:9215676766?body=IBAL');
-    expect(find.text('Could not open messages.'), findsOneWidget);
+      await tapVisible(tester, find.text('Missed call'));
+      expect(opened, ['tel:9594612612']);
+      await tapVisible(tester, find.text('Send SMS'));
+      expect(opened.last, 'sms:9215676766?body=IBAL');
+      expect(find.text('Could not open messages.'), findsOneWidget);
+      expect(find.text('Send balance enquiry'), findsNothing);
+
+      // A bank that is not listed has no Refresh there.
+      _router(tester).pop();
+      await tester.pumpAndSettle();
+      await _open(tester, '/accounts/u1_bank_hdfc_1234');
+      expect(find.text('Refresh'), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  group('enquiry sheet (D-036)', () {
+    const channel = MethodChannel('track_expense/sms');
+
+    /// Fakes the phone: [state] is what `status` answers, [saved] the stored enquiry.
+    List<MethodCall> phone(
+      WidgetTester tester, {
+      Map<String, Object?> state = const {'sendGranted': true},
+      Map<String, Object?> afterAsking = const {'sendGranted': true},
+      Map<String, Object?>? saved,
+      List<Map<String, Object?>> sims = const [],
+      String result = 'sent',
+    }) {
+      final calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'reviewQueue' => const <Object?>[],
+          'simCards' => sims,
+          'balanceEnquiry' => saved,
+          'requestSendPermissions' => afterAsking,
+          'saveBalanceEnquiry' => {...(call.arguments as Map), 'approved': false},
+          'sendBalanceEnquiry' => {'result': result},
+          _ => state,
+        };
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      return calls;
+    }
+
+    Future<void> openSheet(WidgetTester tester, String accountId, {List<String>? opened, bool linkOpens = true}) async {
+      await pumpApp(tester, overrides: [
+        linkOpenerProvider.overrideWithValue((uri) async {
+          opened?.add(uri.toString());
+          return linkOpens;
+        }),
+      ]);
+      await _open(tester, '/accounts/$accountId');
+      await tapVisible(tester, find.text('Send SMS'));
+      expect(find.text('Send balance enquiry'), findsOneWidget);
+    }
+
+    String field(WidgetTester tester, int i) => tester.widget<TextField>(find.byType(TextField).at(i)).controller!.text;
+
+    testWidgets('shows the bank\'s number and text, asks which SIM, and sends only on Send', (tester) async {
+      final calls = phone(tester, sims: [
+        {'id': 3, 'slot': 0, 'name': 'Airtel'},
+        {'id': 7, 'slot': 1, 'name': 'Jio'},
+      ]);
+      final opened = <String>[];
+      await openSheet(tester, 'u1_card_icici_5678', opened: opened);
+
+      expect(field(tester, 0), '9215676766');
+      expect(field(tester, 1), 'IBAL');
+      expect(find.textContaining('Your operator may charge for this SMS'), findsOneWidget);
+      expect(find.text('SIM 1 · Airtel'), findsOneWidget);
+      expect(find.text('SIM 2 · Jio'), findsOneWidget);
+      expect(calls.where((c) => c.method == 'sendBalanceEnquiry'), isEmpty);
+
+      // Two SIMs and none chosen yet: nothing goes out.
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose the SIM registered with the bank, then tap Send.'), findsOneWidget);
+      expect(calls.where((c) => c.method == 'sendBalanceEnquiry'), isEmpty);
+
+      await tester.tap(find.text('SIM 2 · Jio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+
+      expect(calls.where((c) => c.method == 'sendBalanceEnquiry').single.arguments,
+          {'id': 'u1_card_icici_5678', 'label': 'ICICI XX5678', 'number': '9215676766', 'text': 'IBAL', 'sim': 7});
+      expect(find.text('Send balance enquiry'), findsNothing);
+      expect(find.text('Sent. The reply will update ICICI ··5678.'), findsOneWidget);
+      expect(opened, isEmpty);
+      expect(calls.where((c) => c.method == 'requestSendPermissions'), isEmpty);
+    });
+
+    testWidgets('a bank that is not listed starts empty; what is typed is checked, then sent', (tester) async {
+      final calls = phone(tester);
+      await openSheet(tester, 'u1_bank_hdfc_1234');
+      expect(field(tester, 0), '');
+      expect(field(tester, 1), '');
+      expect(find.textContaining('kept on this phone only'), findsOneWidget);
+      expect(find.text('SEND FROM'), findsNothing); // one SIM, or none listed
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the number, 5 to 15 digits'), findsOneWidget);
+      expect(find.text('Enter the text to send'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).at(0), '12 34');
+      await tester.enterText(find.byType(TextField).at(1), 'BAL ₹');
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the number, 5 to 15 digits'), findsOneWidget);
+      expect(find.text('Letters, digits and plain punctuation only'), findsOneWidget);
+      expect(calls.where((c) => c.method == 'sendBalanceEnquiry'), isEmpty);
+
+      await tester.enterText(find.byType(TextField).at(0), '55555-01234');
+      await tester.enterText(find.byType(TextField).at(1), ' BAL 1234 ');
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'sendBalanceEnquiry').single.arguments,
+          {'id': 'u1_bank_hdfc_1234', 'label': 'HDFC XX1234', 'number': '5555501234', 'text': 'BAL 1234', 'sim': null});
+    });
+
+    testWidgets('what was saved on the phone comes back, and a failed send stays open', (tester) async {
+      final calls = phone(
+        tester,
+        saved: {'id': 'u1_card_icici_5678', 'label': 'ICICI XX5678', 'number': '5555500000', 'text': 'MYBAL', 'sim': 7, 'approved': true},
+        sims: [
+          {'id': 3, 'slot': 0, 'name': ''},
+          {'id': 7, 'slot': 1, 'name': 'Jio'},
+        ],
+        result: 'failed',
+      );
+      await openSheet(tester, 'u1_card_icici_5678');
+      expect(field(tester, 0), '5555500000');
+      expect(field(tester, 1), 'MYBAL');
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'SIM 2 · Jio')).selected, isTrue);
+      expect(find.text('SIM 1'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect((calls.where((c) => c.method == 'sendBalanceEnquiry').single.arguments as Map)['sim'], 7);
+      expect(find.textContaining('Could not send.'), findsOneWidget);
+      expect(find.text('Send balance enquiry'), findsOneWidget);
+    });
+
+    testWidgets('asks for the permission on the first Send; refused, it opens the SMS app instead', (tester) async {
+      final calls = phone(tester, state: const {'sendGranted': false}, afterAsking: const {'sendGranted': false});
+      final opened = <String>[];
+      await openSheet(tester, 'u1_card_icici_5678', opened: opened);
+      expect(calls.where((c) => c.method == 'requestSendPermissions'), isEmpty);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'requestSendPermissions'), hasLength(1));
+      expect(calls.where((c) => c.method == 'sendBalanceEnquiry'), isEmpty);
+      expect(calls.where((c) => c.method == 'saveBalanceEnquiry'), hasLength(1));
+      expect(opened, ['sms:9215676766?body=IBAL']);
+      expect(find.text('Opened in your messages app. Press send there.'), findsOneWidget);
+      expect(find.text('Send balance enquiry'), findsNothing);
+    });
+
+    testWidgets('once the permission is granted, two SIMs are offered before anything is sent', (tester) async {
+      var granted = false;
+      final calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'requestSendPermissions') granted = true;
+        return switch (call.method) {
+          'reviewQueue' => const <Object?>[],
+          'balanceEnquiry' => null,
+          'simCards' => granted
+              ? [
+                  {'id': 1, 'slot': 0, 'name': 'Airtel'},
+                  {'id': 2, 'slot': 1, 'name': 'Jio'},
+                ]
+              : const <Object?>[],
+          'sendBalanceEnquiry' => {'result': 'unconfirmed'},
+          _ => {'sendGranted': granted},
+        };
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      await openSheet(tester, 'u1_card_icici_5678');
+      expect(find.text('SEND FROM'), findsNothing);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect(find.text('SEND FROM'), findsOneWidget);
+      expect(calls.where((c) => c.method == 'sendBalanceEnquiry'), isEmpty);
+
+      await tester.tap(find.text('SIM 1 · Airtel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect((calls.where((c) => c.method == 'sendBalanceEnquiry').single.arguments as Map)['sim'], 1);
+      expect(find.textContaining('has not confirmed sending yet'), findsOneWidget);
+    });
+
+    testWidgets('when the phone side fails, Send falls back to the SMS app', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'reviewQueue') return const <Object?>[];
+        throw PlatformException(code: 'unavailable');
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      final opened = <String>[];
+      await openSheet(tester, 'u1_card_icici_5678', opened: opened, linkOpens: false);
+      expect(field(tester, 0), '9215676766');
+      await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+      await tester.pumpAndSettle();
+      expect(opened, ['sms:9215676766?body=IBAL']);
+      expect(find.text('Could not open messages.'), findsOneWidget);
+    });
+
+    testWidgets('a missed call still opens the dialer, and other members\' accounts have no Refresh', (tester) async {
+      phone(tester);
+      final opened = <String>[];
+      await pumpApp(tester, overrides: [
+        linkOpenerProvider.overrideWithValue((uri) async {
+          opened.add(uri.toString());
+          return true;
+        }),
+      ]);
+      await _open(tester, '/accounts/u1_card_icici_5678');
+      await tapVisible(tester, find.text('Missed call'));
+      expect(opened, ['tel:9594612612']);
+
+      _router(tester).pop();
+      await tester.pumpAndSettle();
+      await _open(tester, '/accounts/u2_bank_sbi_4321');
+      expect(find.text('Refresh'), findsNothing);
+      _router(tester).pop();
+      await tester.pumpAndSettle();
+      await _open(tester, '/accounts/demo-cash');
+      expect(find.text('Refresh'), findsNothing);
+    });
   });
 
   testWidgets('renaming an SMS account keeps its balance; a manual account edits both', (tester) async {

@@ -108,19 +108,43 @@ class MainActivity : FlutterActivity() {
                     }
                     // "Stop tracking": this phone never recreates the account from a message.
                     "ignoreBalanceAccount" -> {
-                        call.argument<String>("id")?.takeIf { it.isNotBlank() }?.let { SmsPrefs.ignoreBalanceAccount(this, it) }
+                        call.argument<String>("id")?.takeIf { it.isNotBlank() }?.let {
+                            SmsPrefs.ignoreBalanceAccount(this, it)
+                            BalanceEnquiryStore.remove(this, it)
+                        }
                         result.success(status())
                     }
                     "clearIgnoredBalanceAccounts" -> {
                         SmsPrefs.clearIgnoredBalanceAccounts(this)
                         result.success(status())
                     }
+                    // Balance enquiries sent by the app (D-036). The number, text and
+                    // SIM stay in this phone's prefs; nothing here is logged.
+                    "simCards" -> result.success(BalanceSender.sims(this).map { it.toMap() })
+                    "balanceEnquiry" ->
+                        result.success(call.argument<String>("id")?.let { BalanceEnquiryStore.find(this, it) }?.toMap())
+                    "saveBalanceEnquiry" -> result.success(saveEnquiry(call.arguments)?.toMap())
+                    // The owner tapped Send in the sheet: save, send, and once the
+                    // phone reports it sent, mark it approved for later requests.
+                    "sendBalanceEnquiry" -> {
+                        val args = call.arguments
+                        scope.launch { result.success(sendEnquiry(args)) }
+                    }
+                    "requestSendPermissions" -> requestPermissions(
+                        result, listOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE),
+                    )
                     "gemmaStatus" -> scope.launch { result.success(gemma { }) }
                     "gemmaDownload" -> scope.launch { result.success(gemma { GemmaModel.download(this@MainActivity) }) }
                     "gemmaCancel" -> scope.launch { result.success(gemma { GemmaModel.cancel(this@MainActivity) }) }
                     "gemmaDelete" -> scope.launch { result.success(gemma { GemmaModel.delete(this@MainActivity) }) }
                     "nanoStatus" -> scope.launch { result.success(nano.downloadIfUnmetered().toMap()) }
-                    "requestPermissions" -> requestPermissions(result)
+                    "requestPermissions" -> requestPermissions(
+                        result,
+                        buildList {
+                            add(Manifest.permission.RECEIVE_SMS)
+                            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                        },
+                    )
                     "openAppSettings" -> {
                         startActivity(
                             Intent(
@@ -160,6 +184,26 @@ class MainActivity : FlutterActivity() {
         SmsReviewQueue.all(this@MainActivity).map { it.toMap() }
     }
 
+    private fun saveEnquiry(raw: Any?): SavedEnquiry? {
+        val args = raw as? Map<*, *> ?: return null
+        val id = (args["id"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        return BalanceEnquiryStore.save(
+            this, id, args["label"] as? String, args["number"] as? String, args["text"] as? String,
+            (args["sim"] as? Number)?.toInt(),
+        )
+    }
+
+    /** `{result, enquiry}`: result is a [SendResult] wire value. */
+    private suspend fun sendEnquiry(raw: Any?): Map<String, Any?> = withContext(Dispatchers.IO) {
+        val saved = saveEnquiry(raw) ?: return@withContext mapOf("result" to SendResult.INVALID.wire)
+        val sent = BalanceSender.send(this@MainActivity, saved, SEND_TIMEOUT_MS)
+        if (sent == SendResult.SENT) BalanceEnquiryStore.approve(this@MainActivity, saved)
+        mapOf(
+            "result" to sent.wire,
+            "enquiry" to (BalanceEnquiryStore.find(this@MainActivity, saved.accountId) ?: saved).toMap(),
+        )
+    }
+
     /** Runs [action] off the main thread, then returns the on-device model's state. */
     private suspend fun gemma(action: () -> Unit): Map<String, Any?> = withContext(Dispatchers.IO) {
         action()
@@ -179,17 +223,15 @@ class MainActivity : FlutterActivity() {
         "balanceCapture" to SmsPrefs.isBalanceCapture(this),
         "ignoredBalanceAccounts" to SmsPrefs.ignoredBalanceAccounts(this).size,
         "smsGranted" to granted(Manifest.permission.RECEIVE_SMS),
+        // The app may send balance enquiries (D-036); asked for on the first Send.
+        "sendGranted" to granted(Manifest.permission.SEND_SMS),
         "notificationsGranted" to
             (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)),
     )
 
-    private fun requestPermissions(result: MethodChannel.Result) {
-        val wanted = buildList {
-            if (!granted(Manifest.permission.RECEIVE_SMS)) add(Manifest.permission.RECEIVE_SMS)
-            if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
+    /** Shows the system prompt for those of [permissions] not granted yet, then answers with [status]. */
+    private fun requestPermissions(result: MethodChannel.Result, permissions: List<String>) {
+        val wanted = permissions.filterNot(::granted)
         if (wanted.isEmpty()) return result.success(status())
         pendingPermissionResult?.success(status())
         pendingPermissionResult = result
@@ -210,5 +252,8 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val PERMISSION_REQUEST = 4201
+
+        /** How long the sheet waits for the phone to report the SMS as sent. */
+        const val SEND_TIMEOUT_MS = 20_000L
     }
 }

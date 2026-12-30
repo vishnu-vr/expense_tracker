@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,9 +11,12 @@ import '../../core/theme/ledger_theme.dart';
 import '../../core/widgets/common.dart';
 import 'account_sheet.dart';
 import 'accounts_screen.dart' show accountIcon, accountUpdatedLine;
+import 'enquiry_sheet.dart';
 
 /// One account (D-035): balance, trend, daily history, and for its owner
-/// Refresh, rename, edit balance and stop tracking / delete.
+/// Refresh, rename, edit balance and stop tracking / delete. On Android,
+/// Refresh › Send SMS opens the enquiry sheet for every account read from
+/// bank messages (D-036); elsewhere it opens the SMS app for listed banks.
 class AccountScreen extends ConsumerWidget {
   const AccountScreen({super.key, required this.accountId});
 
@@ -69,8 +73,12 @@ class AccountScreen extends ConsumerWidget {
     final owner = mine ? 'You' : ref.watch(memberNameProvider)(account.ownerId);
     final history = ref.watch(accountHistoryProvider(accountId)).value ?? const <BalancePoint>[];
     final trend = historyOldestFirst(history);
-    final enquiry = mine && !account.isManual ? balanceEnquiryFor(account.bank) : null;
+    final tracked = mine && !account.isManual;
+    final enquiry = tracked ? balanceEnquiryFor(account.bank) : null;
     final smsText = enquiry?.smsText(account.last4);
+    // The app sends the enquiry itself, for any bank (D-036). Android only.
+    final sendsSms = tracked && defaultTargetPlatform == TargetPlatform.android;
+    final bank = account.bank ?? 'the bank';
 
     return Scaffold(
       appBar: AppBar(
@@ -127,31 +135,39 @@ class AccountScreen extends ConsumerWidget {
             const SizedBox(height: 20),
             _Trend(points: trend),
           ],
-          if (enquiry != null && (enquiry.missedCall != null || smsText != null)) ...[
+          if (sendsSms || enquiry?.missedCall != null || smsText != null) ...[
             const SizedBox(height: 20),
             const SectionTitle('Refresh'),
             Text(
-              'Ask ${account.bank} for the balance. The reply arrives as a message and updates this account. It only works from the number registered with the bank; your operator may charge for the SMS.',
+              sendsSms
+                  ? 'Ask $bank for the balance. Send SMS shows the number and text before anything is sent. The reply arrives as a message and updates this account. It only works from the number registered with the bank; your operator may charge for the SMS.'
+                  : 'Ask $bank for the balance. The reply arrives as a message and updates this account. It only works from the number registered with the bank; your operator may charge for the SMS.',
               style: LedgerText.body(size: 13, color: p.muted, height: 1.4),
             ),
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              if (enquiry.missedCall != null)
+              if (enquiry?.missedCall != null)
                 OutlinedButton.icon(
-                  onPressed: () => _open(context, ref, dialUri(enquiry.missedCall!), 'Could not open the dialer.'),
+                  onPressed: () => _open(context, ref, dialUri(enquiry!.missedCall!), 'Could not open the dialer.'),
                   icon: const Icon(Icons.call_outlined, size: 18),
                   label: const Text('Missed call'),
                 ),
-              if (smsText != null)
+              if (sendsSms)
                 OutlinedButton.icon(
-                  onPressed: () => _open(context, ref, smsUri(enquiry.smsTo!, smsText), 'Could not open messages.'),
+                  onPressed: () => showEnquirySheet(context, account: account),
+                  icon: const Icon(Icons.sms_outlined, size: 18),
+                  label: const Text('Send SMS'),
+                )
+              else if (smsText != null)
+                OutlinedButton.icon(
+                  onPressed: () => _open(context, ref, smsUri(enquiry!.smsTo!, smsText), 'Could not open messages.'),
                   icon: const Icon(Icons.sms_outlined, size: 18),
                   label: const Text('Send SMS'),
                 ),
             ]),
-            if (enquiry.note != null) ...[
+            if (enquiry?.note != null) ...[
               const SizedBox(height: 8),
-              Text(enquiry.note!, style: LedgerText.body(size: 12, color: p.muted, height: 1.4)),
+              Text(enquiry!.note!, style: LedgerText.body(size: 12, color: p.muted, height: 1.4)),
             ],
           ],
           const SizedBox(height: 20),

@@ -1,7 +1,10 @@
-/// The Refresh shortcut (D-035): a bank's own balance-enquiry missed-call
-/// number or SMS, opened in the dialer or the SMS app. The app sends nothing
-/// and needs no permission; the bank's reply arrives as an ordinary SMS and
-/// is captured like any other.
+/// Refresh (D-035, D-036): a bank's own balance-enquiry missed-call number
+/// or SMS. On Android the app sends the SMS itself after showing the number
+/// and text for the owner to approve or edit (`enquiry_sheet.dart`); what
+/// they approve is kept on the phone and can cover a bank missing from this
+/// table. A missed call, and the SMS on other platforms or without the
+/// permission, still open the dialer or the SMS app. The bank's reply arrives
+/// as an ordinary SMS and is captured like any other.
 ///
 /// Every entry was read on the bank's own website on [balanceEnquiryCheckedOn]
 /// (URL in [BalanceEnquiry.source]). A bank is left out unless its number
@@ -98,7 +101,7 @@ const _enquiries = <String, BalanceEnquiry>{
 /// Banks with a confirmed enquiry, for tests and docs.
 Iterable<String> get balanceEnquiryBanks => _enquiries.keys;
 
-/// The enquiry for a bank's short name, or null (the Refresh button is hidden).
+/// The built-in enquiry for a bank's short name, or null.
 BalanceEnquiry? balanceEnquiryFor(String? bank) => _enquiries[bank?.trim()];
 
 /// `tel:` link for the dialer; the user places the call.
@@ -106,3 +109,29 @@ Uri dialUri(String number) => Uri(scheme: 'tel', path: number);
 
 /// `sms:` link with the text filled in; the user presses send.
 Uri smsUri(String to, String body) => Uri.parse('sms:$to?body=${Uri.encodeComponent(body)}');
+
+/// Longest enquiry text the app sends: one SMS. Same as `EnquiryRules` in Kotlin.
+const enquiryTextMax = 160;
+
+final _enquiryText = RegExp(r"""^[A-Za-z0-9 .,\-_#*+/@:?!&()='"%;<>]+$""");
+
+/// The number as it will be dialled: digits only, 5 to 15, after dropping
+/// spaces and hyphens; null when it is anything else.
+String? cleanEnquiryNumber(String raw) {
+  final digits = raw.replaceAll(RegExp(r'[ -]'), '');
+  return RegExp(r'^\d{5,15}$').hasMatch(digits) ? digits : null;
+}
+
+/// The text as it will be sent: trimmed, 1 to [enquiryTextMax] letters,
+/// digits, spaces and plain punctuation; null when it is anything else.
+String? cleanEnquiryText(String raw) {
+  final text = raw.trim();
+  return text.isNotEmpty && text.length <= enquiryTextMax && _enquiryText.hasMatch(text) ? text : null;
+}
+
+/// "ICICI XX1234": how an account is named in a request notification.
+String enquiryLabel({String? bank, String? last4}) {
+  final b = bank?.trim() ?? '';
+  final d = last4?.trim() ?? '';
+  return [if (b.isNotEmpty) b else 'Account', if (d.isNotEmpty) 'XX$d'].join(' ');
+}

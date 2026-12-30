@@ -128,5 +128,40 @@ void main() {
       expect(dialUri('18004195959').toString(), 'tel:18004195959');
       expect(smsUri('8422009988', 'BAL 0811').toString(), 'sms:8422009988?body=BAL%200811');
     });
+
+    // The same rules as EnquiryRules in Kotlin (BalanceEnquiryTest.kt).
+    test('what may be sent (D-036): digits only, one SMS of plain characters', () {
+      expect(cleanEnquiryNumber('55555-012 34'), '5555501234');
+      expect(cleanEnquiryNumber('56161'), '56161');
+      expect(cleanEnquiryNumber('1234'), isNull);
+      expect(cleanEnquiryNumber('1234567890123456'), isNull);
+      expect(cleanEnquiryNumber('+915555501234'), isNull);
+      expect(cleanEnquiryNumber('*123#'), isNull);
+      expect(cleanEnquiryNumber(''), isNull);
+
+      expect(cleanEnquiryText('  BAL 1234 '), 'BAL 1234');
+      expect(cleanEnquiryText('a' * enquiryTextMax), 'a' * enquiryTextMax);
+      expect(cleanEnquiryText('a' * (enquiryTextMax + 1)), isNull);
+      expect(cleanEnquiryText('   '), isNull);
+      expect(cleanEnquiryText('BAL ₹'), isNull);
+      expect(cleanEnquiryText('BAL\n1234'), isNull);
+      expect(cleanEnquiryText('BAL {1234}'), isNull);
+    });
+
+    test('every built-in SMS enquiry passes those rules', () {
+      for (final bank in balanceEnquiryBanks) {
+        final e = balanceEnquiryFor(bank)!;
+        final text = e.smsText('1234');
+        if (text == null) continue;
+        expect(cleanEnquiryNumber(e.smsTo!), e.smsTo, reason: bank);
+        expect(cleanEnquiryText(text), text, reason: bank);
+      }
+    });
+
+    test('the label a request notification shows', () {
+      expect(enquiryLabel(bank: 'ICICI', last4: '1234'), 'ICICI XX1234');
+      expect(enquiryLabel(bank: 'ICICI'), 'ICICI');
+      expect(enquiryLabel(last4: '1234'), 'Account XX1234');
+    });
   });
 }

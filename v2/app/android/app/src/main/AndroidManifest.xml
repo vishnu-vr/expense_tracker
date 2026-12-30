@@ -4,6 +4,10 @@
     <uses-sdk tools:overrideLibrary="com.google.mlkit.genai.prompt,com.google.mlkit.genai.common,com.google.mlkit.genai.schema" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Balance enquiries (D-036): the app sends the bank's enquiry SMS after a tap (Send in the
+         sheet, or Update on a member's request). READ_PHONE_STATE only lists the SIMs to pick from. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- SMS auto-add (D-029): expedited work runs as a short foreground service on Android 11 and older. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- On-device model download (D-032): a user-started foreground download with progress. -->

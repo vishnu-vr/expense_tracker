@@ -16,6 +16,7 @@ class SmsDetectionStatus {
     this.cloudModel = 'flash-lite',
     this.balanceCapture = false,
     this.ignoredBalanceAccounts = 0,
+    this.sendGranted = false,
   });
 
   final bool enabled;
@@ -43,6 +44,10 @@ class SmsDetectionStatus {
 
   /// Accounts this phone was told to stop tracking (D-035).
   final int ignoredBalanceAccounts;
+
+  /// The app may send balance enquiries by SMS (D-036). Asked for on the
+  /// first Send; without it Send opens the phone's SMS app instead.
+  final bool sendGranted;
 
   /// Suggestions only appear when all three are true.
   bool get working => enabled && smsGranted && notificationsGranted;
@@ -175,6 +180,84 @@ class NanoState {
   }
 }
 
+/// A SIM in the phone, for the enquiry sheet's picker (D-036).
+class SimCard {
+  const SimCard({required this.id, required this.slot, this.name = ''});
+
+  /// The subscription id the phone sends with.
+  final int id;
+  final int slot;
+  final String name;
+
+  /// "SIM 1 · Airtel".
+  String get label => ['SIM ${slot + 1}', if (name.trim().isNotEmpty) name.trim()].join(' · ');
+
+  static SimCard? fromWire(Object? raw) {
+    if (raw is! Map || raw['id'] is! num) return null;
+    return SimCard(
+      id: (raw['id'] as num).toInt(),
+      slot: (raw['slot'] as num?)?.toInt() ?? 0,
+      name: raw['name'] is String ? raw['name'] as String : '',
+    );
+  }
+}
+
+/// The balance enquiry saved for one account on this phone (D-036). Never
+/// uploaded. Mirrors `SavedEnquiry` in Kotlin.
+class SavedEnquiry {
+  const SavedEnquiry({
+    required this.accountId,
+    required this.number,
+    required this.text,
+    this.label = '',
+    this.simId,
+    this.approved = false,
+  });
+
+  final String accountId;
+  final String label;
+  final String number;
+  final String text;
+
+  /// Null sends from the phone's default SMS SIM.
+  final int? simId;
+
+  /// The owner has sent exactly this number and text from the app, so a
+  /// member's request may send it too.
+  final bool approved;
+
+  static SavedEnquiry? fromWire(Object? raw) {
+    if (raw is! Map || raw['id'] is! String || raw['number'] is! String || raw['text'] is! String) return null;
+    return SavedEnquiry(
+      accountId: raw['id'] as String,
+      label: raw['label'] is String ? raw['label'] as String : '',
+      number: raw['number'] as String,
+      text: raw['text'] as String,
+      simId: (raw['sim'] as num?)?.toInt(),
+      approved: raw['approved'] == true,
+    );
+  }
+}
+
+/// How sending an enquiry ended. Mirrors `SendResult` in Kotlin.
+enum EnquirySendResult {
+  sent('sent'),
+  failed('failed'),
+
+  /// Handed to the phone, which did not say in time whether it went.
+  unconfirmed('unconfirmed'),
+  noPermission('no-permission'),
+
+  /// The SIM chosen for the account is no longer in the phone.
+  noSim('no-sim'),
+  invalid('invalid');
+
+  const EnquirySendResult(this.wire);
+  final String wire;
+
+  static EnquirySendResult fromWire(Object? raw) => values.where((v) => v.wire == raw).firstOrNull ?? failed;
+}
+
 /// Bank-message detection (Android only). The detection itself runs natively
 /// in `SmsReceiver.kt` so it works while the app is closed; auto-add runs in
 /// `SmsAutoAddWorker.kt`.
@@ -196,6 +279,7 @@ class SmsDetection {
       cloudModel: m['cloudModel'] == 'flash' ? 'flash' : 'flash-lite',
       balanceCapture: m['balanceCapture'] == true,
       ignoredBalanceAccounts: (m['ignoredBalanceAccounts'] as num?)?.toInt() ?? 0,
+      sendGranted: m['sendGranted'] == true,
     );
   }
 
@@ -221,6 +305,50 @@ class SmsDetection {
   /// Lets every stopped account be tracked again from its next message.
   Future<SmsDetectionStatus> clearIgnoredBalanceAccounts() async =>
       _parse(await _channel.invokeMethod('clearIgnoredBalanceAccounts'));
+
+  /// The SIMs in the phone; empty until the phone-state permission is granted.
+  Future<List<SimCard>> simCards() async {
+    final raw = await _channel.invokeMethod('simCards');
+    return [
+      if (raw is List)
+        for (final s in raw) ?SimCard.fromWire(s),
+    ];
+  }
+
+  /// The enquiry saved on this phone for account [id], if any (D-036).
+  Future<SavedEnquiry?> balanceEnquiry(String id) async =>
+      SavedEnquiry.fromWire(await _channel.invokeMethod('balanceEnquiry', {'id': id}));
+
+  Map<String, Object?> _enquiryArgs(String id, String label, String number, String text, int? simId) =>
+      {'id': id, 'label': label, 'number': number, 'text': text, 'sim': simId};
+
+  /// Keeps what the owner typed without sending it. A changed number or text
+  /// is not approved until it has been sent from the app. Null when refused.
+  Future<SavedEnquiry?> saveBalanceEnquiry(
+    String id, {
+    required String label,
+    required String number,
+    required String text,
+    int? simId,
+  }) async =>
+      SavedEnquiry.fromWire(await _channel.invokeMethod('saveBalanceEnquiry', _enquiryArgs(id, label, number, text, simId)));
+
+  /// The owner tapped Send: the phone saves the enquiry and sends the SMS.
+  /// Once it reports the SMS as sent, the enquiry is approved for requests.
+  Future<EnquirySendResult> sendBalanceEnquiry(
+    String id, {
+    required String label,
+    required String number,
+    required String text,
+    int? simId,
+  }) async {
+    final raw = await _channel.invokeMethod('sendBalanceEnquiry', _enquiryArgs(id, label, number, text, simId));
+    return EnquirySendResult.fromWire(raw is Map ? raw['result'] : null);
+  }
+
+  /// Shows the system prompts to send SMS and to list the SIMs (D-036).
+  Future<SmsDetectionStatus> requestSendPermissions() async =>
+      _parse(await _channel.invokeMethod('requestSendPermissions'));
 
   /// Forgets every remembered payee on this phone (D-030).
   Future<SmsDetectionStatus> forgetPayees() async =>
