@@ -24,6 +24,10 @@ const txDoc = (userId: string, homeId: string, extra: Record<string, unknown> = 
   userId, userEmail: `${userId}@example.com`, homeId, tagIds: [], createdAt: when, updatedAt: when, ...extra,
 });
 
+const accountDoc = (ownerId: string, extra: Record<string, unknown> = {}) => ({
+  ownerId, kind: "bank", bank: "HDFC", last4: "1234", balance: 12345.67, balanceAt: when, source: "sms", createdAt: when, updatedAt: when, ...extra,
+});
+
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: "demo-track-expense",
@@ -57,6 +61,9 @@ beforeEach(async () => {
       await setDoc(doc(f, `homes/${h}/insights/i1`), { kind: "month_review", title: "t", body: "b", data: {}, periodKey: "2026-10", createdAt: when, dismissedBy: [] });
       await setDoc(doc(f, `homes/${h}/reports/monthly_2026-10`), { kind: "monthly", period: { from: "2026-10-01", to: "2026-10-31", label: "October 2026" }, compare: null, sections: {}, narrative: { headline: "h", summary: "s", changes: [], suggestions: [] }, narrativeSource: "template", model: null, createdBy: "system", createdAt: when, generatedAt: when, schemaVersion: 1 });
     }
+    await setDoc(doc(f, "homes/h1/accounts/alice_bank_hdfc_1234"), accountDoc("alice"));
+    await setDoc(doc(f, "homes/h1/accounts/alice_bank_hdfc_1234/history/20261005"), { balance: 12345.67, at: when });
+    await setDoc(doc(f, "homes/h2/accounts/carolCash"), accountDoc("carol", { kind: "manual", bank: null, last4: null, name: "Cash", source: "manual" }));
     await setDoc(doc(f, "homes/h1/aiThreads/thBob"), { title: "Bob's", createdBy: "bob", createdAt: when, updatedAt: when });
     await setDoc(doc(f, "homes/h1/aiThreads/thBob/messages/m1"), { role: "user", blocks: [{ type: "text", text: "private" }], createdAt: when });
     await setDoc(doc(f, "transactions/tA"), txDoc("alice", "h1"));
@@ -244,6 +251,86 @@ describe("reports (D-033)", () => {
     await assertFails(addDoc(collection(db("alice"), "homes/h1/reports"), report));
     await assertFails(updateDoc(doc(db("alice"), "homes/h1/reports/monthly_2026-10"), { narrative: { headline: "forged" } }));
     await assertFails(deleteDoc(doc(db("alice"), "homes/h1/reports/monthly_2026-10")));
+  });
+});
+
+describe("account balances (D-035)", () => {
+  const acc = "homes/h1/accounts/alice_bank_hdfc_1234";
+  it("every member of the home reads accounts and history; other households and signed-out users do not", async () => {
+    await assertSucceeds(getDoc(doc(db("alice"), acc)));
+    await assertSucceeds(getDoc(doc(db("bob"), acc)));
+    await assertSucceeds(getDocs(collection(db("bob"), "homes/h1/accounts")));
+    await assertSucceeds(getDocs(collection(db("bob"), `${acc}/history`)));
+    await assertFails(getDoc(doc(db("carol"), acc)));
+    await assertFails(getDocs(collection(db("carol"), "homes/h1/accounts")));
+    await assertFails(getDocs(collection(db("carol"), `${acc}/history`)));
+    await assertFails(getDoc(doc(db("dave"), acc)));
+    await assertFails(getDoc(doc(db(), acc)));
+  });
+  it("a member creates accounts only as themselves, in their own home", async () => {
+    await assertSucceeds(setDoc(doc(db("bob"), "homes/h1/accounts/bob_bank_sbi_9999"), accountDoc("bob", { bank: "SBI", last4: "9999" })));
+    await assertSucceeds(addDoc(collection(db("bob"), "homes/h1/accounts"), accountDoc("bob", { kind: "manual", bank: null, last4: null, name: "Cash", source: "manual" })));
+    await assertSucceeds(setDoc(doc(db("bob"), "homes/h1/accounts/bob_card_hdfc_5678"), accountDoc("bob", { kind: "card", last4: "5678" })));
+    await assertFails(setDoc(doc(db("bob"), "homes/h1/accounts/forged"), accountDoc("alice")));
+    await assertFails(setDoc(doc(db("carol"), "homes/h1/accounts/carol_bank_hdfc_1"), accountDoc("carol")));
+    await assertFails(setDoc(doc(db("dave"), "homes/h1/accounts/dave_bank_hdfc_1"), accountDoc("dave")));
+    await assertFails(setDoc(doc(db(), "homes/h1/accounts/anon"), accountDoc("anon")));
+  });
+  it("the native writer's merge works for a new and an existing account, with the day's history in the same batch", async () => {
+    const f = db("bob");
+    const reading = { ownerId: "bob", kind: "bank", bank: "Kotak", last4: "5678", balance: 500, balanceAt: when, source: "sms", updatedAt: when };
+    const first = writeBatch(f);
+    first.set(doc(f, "homes/h1/accounts/bob_bank_kotak_5678"), { ...reading, createdAt: when }, { merge: true });
+    first.set(doc(f, "homes/h1/accounts/bob_bank_kotak_5678/history/20261005"), { balance: 500, at: when });
+    await assertSucceeds(first.commit());
+    await assertSucceeds(updateDoc(doc(f, "homes/h1/accounts/bob_bank_kotak_5678"), { name: "Salary account", updatedAt: when }));
+    const second = writeBatch(f);
+    second.set(doc(f, "homes/h1/accounts/bob_bank_kotak_5678"), { ...reading, balance: 450.5 }, { merge: true });
+    second.set(doc(f, "homes/h1/accounts/bob_bank_kotak_5678/history/20261005"), { balance: 450.5, at: when });
+    await assertSucceeds(second.commit());
+  });
+  it("rejects a bad shape and any field outside the allowlist (no SMS text)", async () => {
+    const ref = (id: string) => doc(db("bob"), `homes/h1/accounts/${id}`);
+    await assertFails(setDoc(ref("a"), accountDoc("bob", { kind: "wallet" })));
+    await assertFails(setDoc(ref("b"), accountDoc("bob", { balance: "12" })));
+    await assertFails(setDoc(ref("c"), accountDoc("bob", { balanceAt: "2026-10-05" })));
+    await assertFails(setDoc(ref("d"), accountDoc("bob", { source: "guess" })));
+    await assertFails(setDoc(ref("e"), accountDoc("bob", { message: "Avl Bal Rs 12,345.67" })));
+    await assertFails(setDoc(ref("f"), accountDoc("bob", { body: "x" })));
+    await assertFails(setDoc(ref("g"), accountDoc("bob", { name: "x".repeat(61) })));
+    await assertFails(setDoc(ref("h"), accountDoc("bob", { last4: "1234567" })));
+    const { updatedAt: _u, ...noUpdatedAt } = accountDoc("bob");
+    await assertFails(setDoc(ref("i"), noUpdatedAt));
+  });
+  it("only the owner updates or deletes, and the owner never changes", async () => {
+    await assertSucceeds(updateDoc(doc(db("alice"), acc), { balance: 99, balanceAt: when, source: "manual", updatedAt: when }));
+    await assertSucceeds(updateDoc(doc(db("alice"), acc), { name: "Joint account" }));
+    await assertFails(updateDoc(doc(db("bob"), acc), { balance: 1 }));
+    await assertFails(updateDoc(doc(db("bob"), acc), { name: "Mine now" }));
+    await assertFails(updateDoc(doc(db("alice"), acc), { ownerId: "bob" }));
+    await assertFails(updateDoc(doc(db("alice"), acc), { message: "sms text" }));
+    await assertFails(updateDoc(doc(db("carol"), acc), { balance: 1 }));
+    await assertFails(deleteDoc(doc(db("bob"), acc)));
+    await assertFails(deleteDoc(doc(db("carol"), acc)));
+    await assertSucceeds(deleteDoc(doc(db("alice"), acc)));
+  });
+  it("history follows its account's owner", async () => {
+    const h = (uid: string, day: string) => doc(db(uid), `${acc}/history/${day}`);
+    await assertSucceeds(setDoc(h("alice", "20261006"), { balance: 100, at: when }));
+    await assertSucceeds(setDoc(h("alice", "20261005"), { balance: 200, at: when }));
+    await assertFails(setDoc(h("bob", "20261006"), { balance: 1, at: when }));
+    await assertFails(setDoc(h("carol", "20261006"), { balance: 1, at: when }));
+    await assertFails(setDoc(h("alice", "20261007"), { balance: 100, at: when, message: "sms text" }));
+    await assertFails(setDoc(h("alice", "20261007"), { balance: "100", at: when }));
+    await assertFails(setDoc(doc(db("alice"), "homes/h1/accounts/missing/history/20261005"), { balance: 1, at: when }));
+    await assertFails(deleteDoc(h("bob", "20261005")));
+    // "Stop tracking": history and account go in one batch.
+    const f = db("alice");
+    const batch = writeBatch(f);
+    batch.delete(doc(f, `${acc}/history/20261005`));
+    batch.delete(doc(f, `${acc}/history/20261006`));
+    batch.delete(doc(f, acc));
+    await assertSucceeds(batch.commit());
   });
 });
 

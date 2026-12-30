@@ -54,6 +54,22 @@ Subcollections (all read/write by home members unless stated):
     createdBy: uid | 'system', createdAt, generatedBy: uid | 'system', generatedAt }
   ```
   `Metric` = `{ key: 'spent'|'income'|'net'|'savingsRate'|'entries'|'dailyAverage', label, value: number | null, display: string | null, compare: FigureCompare | null }`; `FigureCompare` = `{ base, baseDisplay, delta, deltaDisplay, deltaPct: number | null, deltaPctDisplay: string | null }` (this − baseline; `deltaPct` null when the baseline is 0). Section shapes are the `ReportSections` type in `functions/src/core/report.ts`; every figure has a `…Display` string. Sections with nothing to show are absent, and clients must skip sections and fields they do not know. Entries are referenced by `id` with display fields (date, label, category, amount, member). `generatedAt` is the "Made on" time (changes on Refresh); `createdAt` stays. Custom reports are deleted by the monthly job after 180 days; monthly reports are kept. List query: `orderBy('createdAt','desc')` (single-field index).
+- `accounts/{accountId}` — account balances (D-035). **Read by every member of the home; written only by the member in `ownerId`** (create with `ownerId == uid`; update and delete by that owner; `ownerId` never changes).
+  | field | type | notes |
+  |---|---|---|
+  | `ownerId` | string | uid of the member whose phone or hand entered it |
+  | `kind` | `'bank'` \| `'card'` \| `'manual'` | |
+  | `bank` | string? | short name ("HDFC"), ≤ 40 chars; null for manual accounts |
+  | `last4` | string? | last digits of the account or card, ≤ 6 chars; null for manual accounts |
+  | `name` | string? | label set by the owner, ≤ 60 chars |
+  | `balance` | number | for `card` it is the available limit (kept out of the household total) |
+  | `balanceAt` | Timestamp | time of the bank message or the manual edit |
+  | `source` | `'sms'` \| `'manual'` | how the last reading arrived |
+  | `createdAt` | Timestamp? | set on the first write |
+  | `updatedAt` | Timestamp | |
+
+  The rules allow these fields only, so the message text can never be stored. Accounts read from bank messages have a deterministic id, `{uid}_{kind}_{bank}_{last4}` (bank lower-cased, letters and digits only), which lets the phone `set(merge)` offline without reading first; manual accounts have auto ids. `leaveHome` deletes the leaver's accounts and their history. Balances are never read by the assistant, reports or insights.
+  - `history/{yyyyMMdd}` — `{ balance: number, at: Timestamp }`, one doc per local day (the day's last reading wins). Read by members; written and deleted only by the account's owner.
 
 ### `transactions/{id}`
 | field | type | notes |
@@ -141,7 +157,7 @@ Source of truth: `functions/src/core/blocks.ts` (`BlockSchema`). At most 12 bloc
 | `confirmProposal` | `{ threadId, proposalId, accept: boolean }` | `{ proposalId, status: 'applied'|'rejected', appliedCount, skippedTransactionIds }`; `not-found` unless the caller created the proposal |
 | `getAdminDashboard` (admin only) | `{ month: 'YYYY-MM' }` | `{ month, billing, usage, assistant, households }`, see below |
 
-`leaveHome` removes the caller from their home's `memberIds` and deletes `users/{uid}.homeId`. If the caller owned the home and members remain, `ownerId` moves to the first remaining member (returned as `ownershipTransferredTo`). An empty home and all its data are left in place; the caller's transactions stay with the household. `failed-precondition` if the user has no `homeId`; a stale `homeId` is simply cleared.
+`leaveHome` removes the caller from their home's `memberIds` and deletes `users/{uid}.homeId`. If the caller owned the home and members remain, `ownerId` moves to the first remaining member (returned as `ownershipTransferredTo`). An empty home and all its data are left in place; the caller's transactions stay with the household, but their `accounts` docs and history in that home are deleted (D-035). `failed-precondition` if the user has no `homeId`; a stale `homeId` is simply cleared.
 
 All require Firebase Auth. See `README.md` for error codes and streaming notes.
 

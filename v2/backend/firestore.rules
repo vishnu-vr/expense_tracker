@@ -137,6 +137,56 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Account balances (D-035): every member of the home reads them; only
+      // the member whose phone or hand entered an account writes it. The field
+      // allowlist keeps anything else (SMS text above all) out.
+      match /accounts/{accountId} {
+        function validAccount(data) {
+          return data.keys().hasOnly(['ownerId', 'kind', 'bank', 'last4', 'name', 'balance',
+                                      'balanceAt', 'source', 'createdAt', 'updatedAt'])
+            && data.ownerId is string
+            && data.kind in ['bank', 'card', 'manual']
+            && data.balance is number
+            && data.balanceAt is timestamp
+            && data.source in ['sms', 'manual']
+            && (data.get('bank', null) == null || (data.bank is string && data.bank.size() <= 40))
+            && (data.get('last4', null) == null || (data.last4 is string && data.last4.size() <= 6))
+            && (data.get('name', null) == null || (data.name is string && data.name.size() <= 60))
+            && (data.get('createdAt', null) == null || data.createdAt is timestamp)
+            && data.updatedAt is timestamp;
+        }
+
+        allow read: if isHomeMember(homeId);
+        allow create: if isHomeMember(homeId)
+          && request.resource.data.ownerId == request.auth.uid
+          && validAccount(request.resource.data);
+        allow update: if isHomeMember(homeId)
+          && resource.data.ownerId == request.auth.uid
+          && unchanged('ownerId')
+          && validAccount(request.resource.data);
+        allow delete: if isHomeMember(homeId) && resource.data.ownerId == request.auth.uid;
+
+        // One reading per day, `yyyyMMdd`. Follows its account's owner; the
+        // account may be created in the same batch (getAfter), and history is
+        // deleted before or together with its account (get).
+        match /history/{day} {
+          function accountPath() {
+            return /databases/$(database)/documents/homes/$(homeId)/accounts/$(accountId);
+          }
+
+          allow read: if isHomeMember(homeId);
+          allow create, update: if isHomeMember(homeId)
+            && existsAfter(accountPath())
+            && getAfter(accountPath()).data.ownerId == request.auth.uid
+            && request.resource.data.keys().hasOnly(['balance', 'at'])
+            && request.resource.data.balance is number
+            && request.resource.data.at is timestamp;
+          allow delete: if isHomeMember(homeId)
+            && exists(accountPath())
+            && get(accountPath()).data.ownerId == request.auth.uid;
+        }
+      }
+
       // Proactive insight cards: written by the scheduled function. A member may
       // only add or remove THEIR OWN uid in `dismissedBy`.
       match /insights/{insightId} {

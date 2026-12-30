@@ -117,6 +117,23 @@ describe("leaveHome", () => {
     expect(await user("carol")).toEqual({ email: "carol@example.com", name: "Carol" });
   });
 
+  it("deletes the leaver's account balances and their history, and nobody else's (D-035)", async () => {
+    const account = (ownerId: string) => ({ ownerId, kind: "bank", bank: "HDFC", last4: "1234", balance: 12345.67, balanceAt: at("2026-12-01T06:00:00Z"), source: "sms", updatedAt: at("2026-12-01T06:00:00Z") });
+    await db.doc("homes/h1/accounts/bob_bank_hdfc_1234").set(account("bob"));
+    await db.doc("homes/h1/accounts/bob_bank_hdfc_1234/history/20261201").set({ balance: 12345.67, at: at("2026-12-01T06:00:00Z") });
+    await db.doc("homes/h1/accounts/bobManual").set({ ...account("bob"), kind: "manual", bank: null, last4: null, name: "Cash", source: "manual" });
+    await db.doc("homes/h1/accounts/alice_bank_sbi_9999").set(account("alice"));
+    await db.doc("homes/h1/accounts/alice_bank_sbi_9999/history/20261201").set({ balance: 1, at: at("2026-12-01T06:00:00Z") });
+    await db.doc("homes/h2/accounts/bob_bank_hdfc_1234").set(account("bob")); // another home: untouched
+
+    await leaveHomeHandler(db, "bob");
+
+    expect((await db.collection("homes/h1/accounts").get()).docs.map((d) => d.id)).toEqual(["alice_bank_sbi_9999"]);
+    expect((await db.collection("homes/h1/accounts/bob_bank_hdfc_1234/history").get()).size).toBe(0);
+    expect((await db.collection("homes/h1/accounts/alice_bank_sbi_9999/history").get()).size).toBe(1);
+    expect((await db.doc("homes/h2/accounts/bob_bank_hdfc_1234").get()).exists).toBe(true);
+  });
+
   it("a user with no home gets failed-precondition (also on a second call)", async () => {
     expect(await code(leaveHomeHandler(db, "dave"))).toBe("failed-precondition");
     expect(await code(leaveHomeHandler(db, "nobody"))).toBe("failed-precondition");
