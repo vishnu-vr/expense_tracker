@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../core/data/session.dart';
 import '../core/domain/models.dart';
+import '../features/accounts/account_screen.dart';
+import '../features/accounts/accounts_screen.dart';
 import '../features/admin/billing_screen.dart';
 import '../features/ask/ask_history_screen.dart';
 import '../features/ask/ask_screen.dart';
@@ -126,6 +128,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/reports/:id',
         builder: (_, state) => ReportScreen(reportId: state.pathParameters['id']!),
+      ),
+      // Account balances (D-035).
+      GoRoute(path: '/accounts', builder: (_, _) => const AccountsScreen()),
+      GoRoute(
+        path: '/accounts/:id',
+        builder: (_, state) => AccountScreen(accountId: state.pathParameters['id']!),
       ),
       GoRoute(path: '/sms', builder: (_, _) => const SmsScreen()),
       GoRoute(path: '/sms/review', builder: (_, _) => const ReviewScreen()),

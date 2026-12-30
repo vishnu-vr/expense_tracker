@@ -220,6 +220,7 @@ class ProfileScreen extends ConsumerWidget {
           nav('Categories', '/categories'),
           nav('Tags', '/tags'),
           nav('Budgets', '/budgets-manage'),
+          nav('Account balances', '/accounts', subtitle: 'Bank, card and cash balances of your household'),
           ListRow(
             title: 'Export to CSV',
             subtitle: 'Share your entries as a spreadsheet file',

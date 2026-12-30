@@ -11,12 +11,14 @@ import '../core/data/firebase/firebase_session_repository.dart';
 import '../core/data/firebase/functions_admin_repository.dart';
 import '../core/data/agent.dart';
 import '../core/data/firebase/firestore_agent_history_repository.dart';
+import '../core/data/firebase/firebase_accounts_repository.dart';
 import '../core/data/firebase/firebase_reports_repository.dart';
 import '../core/data/firebase/firestore_household_repository.dart';
 import '../core/data/firebase/functions_agent_repository.dart';
 import '../core/data/firebase/push_service.dart';
 import '../core/data/device_voice_service.dart';
 import '../core/data/repositories.dart';
+import '../core/domain/account.dart';
 import '../core/domain/report.dart';
 import '../firebase_options.dart';
 import 'providers.dart';
@@ -72,6 +74,28 @@ class _NoReports implements ReportsRepository {
   @override
   Future<void> refresh(String id, {String? model}) =>
       throw const ReportException('Sign in to make a report.');
+}
+
+/// No account balances before sign-in.
+class _NoAccounts implements AccountsRepository {
+  @override
+  Stream<List<Account>> watchAccounts() => Stream.value(const []);
+
+  @override
+  Stream<List<BalancePoint>> watchHistory(String accountId) => Stream.value(const []);
+
+  @override
+  Future<String> saveManual({required String name, required double balance}) =>
+      throw StateError('No household: the user is not signed in yet');
+
+  @override
+  Future<void> setBalance(String id, double balance) async {}
+
+  @override
+  Future<void> rename(String id, String? name) async {}
+
+  @override
+  Future<void> delete(String id) async {}
 }
 
 /// Initialises Firebase when needed and returns the provider overrides for
@@ -156,6 +180,13 @@ Future<List<Override>> backendOverrides({required String timeZone}) async {
         homeId: homeId,
         timeZone: timeZone,
       );
+    }),
+    accountsRepositoryProvider.overrideWith((ref) {
+      final session = ref.watch(sessionProvider).value;
+      final user = session?.user;
+      final homeId = session?.homeId;
+      if (user == null || homeId == null) return _NoAccounts();
+      return FirebaseAccountsRepository(firestore: db, homeId: homeId, currentUserId: user.id);
     }),
     agentRepositoryProvider.overrideWithValue(
       FunctionsAgentRepository(functions, timeZone: timeZone),

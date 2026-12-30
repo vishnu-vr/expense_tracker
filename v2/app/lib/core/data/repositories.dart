@@ -1,3 +1,4 @@
+import '../domain/account.dart';
 import '../domain/models.dart';
 import '../domain/report.dart';
 
@@ -83,4 +84,26 @@ abstract class ReportsRepository {
   /// Rebuilds a report in place with the entries as they are now.
   /// Throws [ReportException].
   Future<void> refresh(String id, {String? model});
+}
+
+/// Account balances of the household (D-035). Every member reads every
+/// account; only its owner changes or deletes it. Writes are fire-and-forget.
+abstract class AccountsRepository {
+  /// Every account in the home, in no particular order.
+  Stream<List<Account>> watchAccounts();
+
+  /// One reading per day, newest first.
+  Stream<List<BalancePoint>> watchHistory(String accountId);
+
+  /// Adds an account the user keeps by hand (cash, a wallet). Returns its id.
+  Future<String> saveManual({required String name, required double balance});
+
+  /// A new balance typed in by the owner, recorded in today's history.
+  Future<void> setBalance(String id, double balance);
+
+  /// The owner's label; null or blank removes it.
+  Future<void> rename(String id, String? name);
+
+  /// Deletes the account and its history.
+  Future<void> delete(String id);
 }

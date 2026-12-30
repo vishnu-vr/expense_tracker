@@ -4,6 +4,7 @@ library;
 
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 
+import '../../domain/account.dart';
 import '../../domain/models.dart';
 import '../../domain/report.dart';
 import '../agent.dart';
@@ -152,6 +153,48 @@ Report? reportFromDoc(String id, Map<String, dynamic> d) => Report.fromJson(id, 
       'createdAt': dateFrom(d['createdAt']),
       'generatedAt': dateFrom(d['generatedAt']),
     });
+
+/// `homes/{homeId}/accounts/{id}` (D-035). Null when the document is unusable.
+Account? accountFromDoc(String id, Map<String, dynamic> d) {
+  final ownerId = d['ownerId'];
+  final kind = AccountKind.fromWire(d['kind']);
+  final balance = d['balance'];
+  final at = dateFrom(d['balanceAt']);
+  if (ownerId is! String || ownerId.isEmpty || kind == null || balance is! num || !balance.isFinite || at == null) {
+    return null;
+  }
+  String? text(Object? v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
+  return Account(
+    id: id,
+    ownerId: ownerId,
+    kind: kind,
+    bank: text(d['bank']),
+    last4: text(d['last4']),
+    name: text(d['name']),
+    balance: balance.toDouble(),
+    balanceAt: at,
+    fromSms: d['source'] == 'sms',
+  );
+}
+
+/// The fields of a new manual account (timestamps are added by the repository).
+Map<String, Object?> manualAccountToDoc({required String ownerId, required String name, required double balance}) => {
+      'ownerId': ownerId,
+      'kind': AccountKind.manual.wire,
+      'bank': null,
+      'last4': null,
+      'name': name,
+      'balance': balance,
+      'source': 'manual',
+    };
+
+/// `…/accounts/{id}/history/{yyyyMMdd}`. Null when unusable.
+BalancePoint? balancePointFromDoc(String id, Map<String, dynamic> d) {
+  final balance = d['balance'];
+  final at = dateFrom(d['at']);
+  if (balance is! num || !balance.isFinite || at == null) return null;
+  return BalancePoint(day: id, balance: balance.toDouble(), at: at);
+}
 
 int _count(Object? v) => v is num && v.isFinite && v > 0 ? v.round() : 0;
 

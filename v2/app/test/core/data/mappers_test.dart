@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:track_expense/core/data/agent.dart';
 import 'package:track_expense/core/data/firebase/firestore_household_repository.dart';
 import 'package:track_expense/core/data/firebase/mappers.dart';
+import 'package:track_expense/core/domain/account.dart';
 import 'package:track_expense/core/domain/models.dart';
 import 'package:track_expense/core/data/firebase/firebase_reports_repository.dart';
 import 'package:track_expense/core/domain/report.dart';
@@ -159,6 +160,52 @@ void main() {
       (i) => Stream.value('v$i'),
     ).toList();
     expect(out.last, 'v2');
+  });
+
+  group('account balances (D-035)', () {
+    final at = DateTime(2026, 12, 30, 9, 30);
+
+    test('an account read from a bank message', () {
+      final a = accountFromDoc('u1_bank_hdfc_1234', {
+        'ownerId': 'u1', 'kind': 'bank', 'bank': 'HDFC', 'last4': '1234', 'name': ' Salary ',
+        'balance': 12345.67, 'balanceAt': Timestamp.fromDate(at), 'source': 'sms',
+        'createdAt': Timestamp.fromDate(at), 'updatedAt': null, // pending server timestamp
+      })!;
+      expect(a.kind, AccountKind.bank);
+      expect(a.title, 'Salary');
+      expect(a.bankLabel, 'HDFC ··1234');
+      expect(a.balance, 12345.67);
+      expect(a.balanceAt, at);
+      expect(a.fromSms, isTrue);
+    });
+
+    test('a card, a manual account and unusable documents', () {
+      final card = accountFromDoc('c', {'ownerId': 'u1', 'kind': 'card', 'bank': 'ICICI', 'last4': '5678', 'balance': 47650, 'balanceAt': Timestamp.fromDate(at), 'source': 'sms'})!;
+      expect(card.isCard, isTrue);
+      expect(card.balance, 47650.0);
+      final manual = accountFromDoc('m', {'ownerId': 'u1', 'kind': 'manual', 'bank': null, 'last4': null, 'name': 'Cash', 'balance': -20, 'balanceAt': Timestamp.fromDate(at), 'source': 'manual'})!;
+      expect(manual.isManual, isTrue);
+      expect(manual.fromSms, isFalse);
+      expect(manual.bankLabel, isNull);
+
+      final ok = {'ownerId': 'u1', 'kind': 'bank', 'balance': 1, 'balanceAt': Timestamp.fromDate(at)};
+      expect(accountFromDoc('x', ok), isNotNull);
+      expect(accountFromDoc('x', {...ok, 'ownerId': ''}), isNull);
+      expect(accountFromDoc('x', {...ok, 'kind': 'wallet'}), isNull);
+      expect(accountFromDoc('x', {...ok, 'balance': '1'}), isNull);
+      expect(accountFromDoc('x', {...ok, 'balance': double.nan}), isNull);
+      expect(accountFromDoc('x', {...ok, 'balanceAt': null}), isNull);
+    });
+
+    test('a new manual account and a history point', () {
+      expect(manualAccountToDoc(ownerId: 'u1', name: 'Cash', balance: 500), {
+        'ownerId': 'u1', 'kind': 'manual', 'bank': null, 'last4': null, 'name': 'Cash', 'balance': 500.0, 'source': 'manual',
+      });
+      final p = balancePointFromDoc('20261230', {'balance': 500, 'at': Timestamp.fromDate(at)})!;
+      expect((p.day, p.balance, p.at), ('20261230', 500.0, at));
+      expect(balancePointFromDoc('20261230', {'balance': 500}), isNull);
+      expect(balancePointFromDoc('20261230', {'at': Timestamp.fromDate(at)}), isNull);
+    });
   });
 
   group('reports (D-033)', () {

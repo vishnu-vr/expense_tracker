@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../core/data/admin.dart';
 import '../core/data/agent.dart';
@@ -10,6 +11,7 @@ import '../core/data/repositories.dart';
 import '../core/data/session.dart';
 import '../core/data/sms_detection.dart';
 import '../core/data/voice.dart';
+import '../core/domain/account.dart';
 import '../core/domain/agent_models.dart';
 import '../core/domain/default_categories.dart';
 import '../core/domain/home_insights.dart';
@@ -270,6 +272,36 @@ final reportsProvider = StreamProvider.autoDispose<List<ReportSummary>>(
 
 final reportProvider = StreamProvider.autoDispose.family<Report?, String>(
   (ref, id) => ref.watch(reportsRepositoryProvider).watchReport(id),
+);
+
+// ------------------------------------------------------------ account balances
+
+/// Account balances (D-035). Demo data until `backend.dart` swaps in Firestore.
+final accountsRepositoryProvider = Provider<AccountsRepository>(
+  (ref) => DemoAccountsRepository(ref.read(nowProvider)),
+);
+
+/// Every account in the home. Shown to the household only: never read by the
+/// assistant, reports or insights.
+final accountsProvider = StreamProvider<List<Account>>(
+  (ref) => ref.watch(accountsRepositoryProvider).watchAccounts(),
+);
+
+/// One reading per day for an account, newest first.
+final accountHistoryProvider = StreamProvider.autoDispose.family<List<BalancePoint>, String>(
+  (ref, id) => ref.watch(accountsRepositoryProvider).watchHistory(id),
+);
+
+/// Opens a `tel:` or `sms:` link in the phone's own app (the Refresh
+/// shortcut). False when nothing could open it. Replaced in tests.
+final linkOpenerProvider = Provider<Future<bool> Function(Uri)>(
+  (ref) => (uri) async {
+    try {
+      return await launcher.launchUrl(uri);
+    } catch (_) {
+      return false;
+    }
+  },
 );
 
 // ------------------------------------------------------------ bank SMS

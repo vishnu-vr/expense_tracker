@@ -271,6 +271,39 @@ class _SmsScreenState extends ConsumerState<SmsScreen> with WidgetsBindingObserv
                         child: const Text('Open app settings'),
                       ),
                     ],
+                    const SizedBox(height: 20),
+                    const SectionTitle('Account balances'),
+                    // Account balances (D-035): its own switch, in either mode.
+                    MergeSemantics(
+                      child: ListRow(
+                        title: 'Share account balances with home',
+                        below: _Note(
+                            'Uploads the bank, last 4 digits, balance and time from bank messages, for everyone in your household to see. Never the message. Needs detection on.'),
+                        onTap: s.enabled ? () => _run((d) => d.setBalanceCapture(!s.balanceCapture)) : null,
+                        trailing: Switch(
+                          value: s.balanceCapture,
+                          onChanged: s.enabled ? (on) => _run((d) => d.setBalanceCapture(on)) : null,
+                        ),
+                      ),
+                    ),
+                    if (s.balanceCapture || s.ignoredBalanceAccounts > 0)
+                      ListRow(
+                        title: 'Balances',
+                        subtitle: 'See every account in your household',
+                        onTap: () => context.push('/accounts'),
+                        trailing: Icon(Icons.chevron_right, color: p.muted),
+                      ),
+                    if (s.ignoredBalanceAccounts > 0)
+                      ListRow(
+                        title: 'Track stopped accounts again',
+                        below: _Note(s.ignoredBalanceAccounts == 1
+                            ? '1 account you stopped tracking is skipped on this phone.'
+                            : '${s.ignoredBalanceAccounts} accounts you stopped tracking are skipped on this phone.'),
+                        onTap: () async {
+                          await _run((d) => d.clearIgnoredBalanceAccounts());
+                          if (context.mounted) showToast(context, 'They will be added again from their next message');
+                        },
+                      ),
                   ],
                 ),
     );

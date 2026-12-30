@@ -14,6 +14,8 @@ class SmsDetectionStatus {
     this.rememberedPayees = 0,
     this.aiMode = CategoryAiMode.off,
     this.cloudModel = 'flash-lite',
+    this.balanceCapture = false,
+    this.ignoredBalanceAccounts = 0,
   });
 
   final bool enabled;
@@ -34,6 +36,13 @@ class SmsDetectionStatus {
 
   /// D-027 model key for Cloud suggestions: `flash-lite` (default) or `flash`.
   final String cloudModel;
+
+  /// "Share account balances with home" (D-035). Off by default; only acts
+  /// while [enabled] is on too.
+  final bool balanceCapture;
+
+  /// Accounts this phone was told to stop tracking (D-035).
+  final int ignoredBalanceAccounts;
 
   /// Suggestions only appear when all three are true.
   bool get working => enabled && smsGranted && notificationsGranted;
@@ -185,6 +194,8 @@ class SmsDetection {
       rememberedPayees: (m['rememberedPayees'] as num?)?.toInt() ?? 0,
       aiMode: CategoryAiMode.fromWire(m['aiMode']),
       cloudModel: m['cloudModel'] == 'flash' ? 'flash' : 'flash-lite',
+      balanceCapture: m['balanceCapture'] == true,
+      ignoredBalanceAccounts: (m['ignoredBalanceAccounts'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -198,6 +209,18 @@ class SmsDetection {
 
   Future<SmsDetectionStatus> setEveningReminder(bool enabled) async =>
       _parse(await _channel.invokeMethod('setEveningReminder', {'enabled': enabled}));
+
+  /// Share the balance bank messages state with the household (D-035).
+  Future<SmsDetectionStatus> setBalanceCapture(bool enabled) async =>
+      _parse(await _channel.invokeMethod('setBalanceCapture', {'enabled': enabled}));
+
+  /// "Stop tracking": this phone never recreates account [id] from a message.
+  Future<SmsDetectionStatus> ignoreBalanceAccount(String id) async =>
+      _parse(await _channel.invokeMethod('ignoreBalanceAccount', {'id': id}));
+
+  /// Lets every stopped account be tracked again from its next message.
+  Future<SmsDetectionStatus> clearIgnoredBalanceAccounts() async =>
+      _parse(await _channel.invokeMethod('clearIgnoredBalanceAccounts'));
 
   /// Forgets every remembered payee on this phone (D-030).
   Future<SmsDetectionStatus> forgetPayees() async =>

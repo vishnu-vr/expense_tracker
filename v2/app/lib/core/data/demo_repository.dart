@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../domain/account.dart';
 import '../domain/models.dart';
 import '../domain/report.dart';
 import 'repositories.dart';
@@ -492,5 +493,90 @@ class DemoReportsRepository implements ReportsRepository {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     _docs[id] = {..._docs[id]!, 'generatedAt': now};
     _store.set(_summaries());
+  }
+}
+
+/// Account balances for demo mode and tests (D-035): the signed-in member
+/// (`u1`) has a bank account read from messages, a card and cash kept by
+/// hand; the other member has one bank account with an old reading.
+class DemoAccountsRepository implements AccountsRepository {
+  DemoAccountsRepository(this.now, {this.currentUserId = 'u1', List<Account>? seed}) {
+    final accounts = seed ??
+        [
+          Account(id: 'u1_bank_hdfc_1234', ownerId: 'u1', kind: AccountKind.bank, bank: 'HDFC', last4: '1234', balance: 84250.75, balanceAt: now.subtract(const Duration(hours: 5)), fromSms: true),
+          Account(id: 'u1_card_icici_5678', ownerId: 'u1', kind: AccountKind.card, bank: 'ICICI', last4: '5678', balance: 147650, balanceAt: now.subtract(const Duration(days: 2)), fromSms: true),
+          Account(id: 'demo-cash', ownerId: 'u1', kind: AccountKind.manual, name: 'Cash at home', balance: 6500, balanceAt: now.subtract(const Duration(days: 3))),
+          Account(id: 'u2_bank_sbi_4321', ownerId: 'u2', kind: AccountKind.bank, bank: 'SBI', last4: '4321', balance: 31200, balanceAt: now.subtract(const Duration(days: 9)), fromSms: true),
+        ];
+    _accounts = _Store(accounts);
+    if (seed == null) {
+      const past = [91200.0, 88400.5, 88400.5, 86010.0, 84250.75];
+      _history['u1_bank_hdfc_1234'] = [
+        for (final (i, b) in past.indexed)
+          _point(now.subtract(Duration(days: past.length - 1 - i, hours: i == past.length - 1 ? 5 : 0)), b),
+      ];
+      _history['demo-cash'] = [_point(now.subtract(const Duration(days: 3)), 6500)];
+    }
+  }
+
+  final DateTime now;
+  final String currentUserId;
+  late final _Store<List<Account>> _accounts;
+  final _history = <String, List<BalancePoint>>{};
+  var _next = 1;
+
+  static BalancePoint _point(DateTime at, double balance) =>
+      BalancePoint(day: balanceDayId(at), balance: balance, at: at);
+
+  Account? _find(String id) => _accounts.value.where((a) => a.id == id).firstOrNull;
+
+  void _replace(Account next) =>
+      _accounts.set([for (final a in _accounts.value) a.id == next.id ? next : a]);
+
+  void _record(String id, double balance) {
+    final point = _point(now, balance);
+    _history[id] = [...?_history[id]?.where((p) => p.day != point.day), point];
+  }
+
+  @override
+  Stream<List<Account>> watchAccounts() => _accounts.watch();
+
+  @override
+  Stream<List<BalancePoint>> watchHistory(String accountId) => _accounts.watch().map(
+      (_) => (_history[accountId] ?? const <BalancePoint>[]).toList()..sort((a, b) => b.day.compareTo(a.day)));
+
+  @override
+  Future<String> saveManual({required String name, required double balance}) async {
+    final id = 'demo-manual-${_next++}';
+    _record(id, balance);
+    _accounts.set([
+      ..._accounts.value,
+      Account(id: id, ownerId: currentUserId, kind: AccountKind.manual, name: name, balance: balance, balanceAt: now),
+    ]);
+    return id;
+  }
+
+  @override
+  Future<void> setBalance(String id, double balance) async {
+    final a = _find(id);
+    if (a == null || a.ownerId != currentUserId) return;
+    _record(id, balance);
+    _replace(Account(id: a.id, ownerId: a.ownerId, kind: a.kind, bank: a.bank, last4: a.last4, name: a.name, balance: balance, balanceAt: now));
+  }
+
+  @override
+  Future<void> rename(String id, String? name) async {
+    final a = _find(id);
+    if (a == null || a.ownerId != currentUserId) return;
+    final label = name?.trim() ?? '';
+    _replace(Account(id: a.id, ownerId: a.ownerId, kind: a.kind, bank: a.bank, last4: a.last4, name: label.isEmpty ? null : label, balance: a.balance, balanceAt: a.balanceAt, fromSms: a.fromSms));
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    final a = _find(id);
+    if (a == null || a.ownerId != currentUserId) return;
+    _history.remove(id);
+    _accounts.set([for (final x in _accounts.value) if (x.id != id) x]);
   }
 }

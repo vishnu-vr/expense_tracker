@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
+import '../../core/domain/account.dart';
 import '../../core/domain/auto_added.dart';
 import '../../core/domain/home_insights.dart';
 import '../../core/domain/insights_math.dart';
@@ -64,6 +65,7 @@ class HomeScreen extends ConsumerWidget {
       ref.watch(householdRepositoryProvider).currentUserId,
       now: now,
     );
+    final accounts = ref.watch(accountsProvider).value ?? const <Account>[];
     final headline = _headline(insights, money);
     final others = insights.smartInsights
         .where((c) => c.narrative != headline)
@@ -147,6 +149,11 @@ class HomeScreen extends ConsumerWidget {
                       icon: Icon(Icons.close, size: 18, color: p.muted),
                     ),
                   ),
+              ],
+              // Account balances (D-035), once the home has an account.
+              if (accounts.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                _BalancesCard(accounts: accounts, now: now, money: money, onTap: () => context.push('/accounts')),
               ],
               if (others.isNotEmpty) ...[
                 const SizedBox(height: 24),
@@ -253,6 +260,50 @@ class _Header extends ConsumerWidget {
           icon: const Icon(Icons.person_outline, size: 22),
         ),
       ],
+    );
+  }
+}
+
+class _BalancesCard extends StatelessWidget {
+  const _BalancesCard({required this.accounts, required this.now, required this.money, required this.onTap});
+
+  final List<Account> accounts;
+  final DateTime now;
+  final Money money;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final counted = accounts.where((a) => !a.isCard).toList();
+    final cards = accounts.length - counted.length;
+    final total = householdTotal(accounts);
+    final oldest = oldestReading(accounts);
+    final detail = [
+      if (counted.isNotEmpty) counted.length == 1 ? '1 account' : '${counted.length} accounts',
+      if (cards > 0) cards == 1 ? '1 card' : '$cards cards',
+      if (oldest != null) updatedLabel(oldest, now).toLowerCase().replaceFirst('updated', 'oldest reading'),
+    ].join(' · ');
+    return Semantics(
+      button: true,
+      child: LedgerCard(
+        onTap: onTap,
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('BALANCES', style: LedgerText.eyebrow(p.muted)),
+              const SizedBox(height: 4),
+              Text(
+                counted.isEmpty ? 'Cards only' : (total < 0 ? money.signed(total) : money(total)),
+                style: LedgerText.display(size: 22),
+              ),
+              const SizedBox(height: 2),
+              Text(detail, style: LedgerText.body(size: 12, color: p.muted)),
+            ]),
+          ),
+          Icon(Icons.chevron_right, color: p.muted),
+        ]),
+      ),
     );
   }
 }
