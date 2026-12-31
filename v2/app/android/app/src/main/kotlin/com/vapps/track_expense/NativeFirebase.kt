@@ -37,6 +37,18 @@ object NativeFirebase {
         }
     }
 
+    /**
+     * The uid signed in on this phone, or null. Uses the default app when the
+     * process already has one, else the options the Flutter app pushed.
+     */
+    fun currentUid(context: Context): String? = try {
+        val app = FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+            ?: SmsPrefs.table(context).firebase?.let { app(context, it) }
+        app?.let { FirebaseAuth.getInstance(it).currentUser?.uid }
+    } catch (_: Exception) {
+        null
+    }
+
     /** The default app when it is signed in as [table]'s user (for Functions and Storage, D-032), else null. */
     fun appFor(context: Context, table: CategoryTable): FirebaseApp? {
         val config = table.firebase ?: return null

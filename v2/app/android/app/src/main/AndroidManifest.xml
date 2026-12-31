@@ -61,10 +61,23 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
-        <!-- Undo, category buttons and Reply on SMS notifications. Only this app's notifications send them. -->
+        <!-- Undo, category buttons and Reply on SMS notifications, and Update / Not now on a balance request (D-036). Only this app's notifications send them. -->
         <receiver
             android:name=".SmsActionReceiver"
             android:exported="false" />
+        <!-- Push (D-036): the app's own service extends the plugin's and replaces it, so exactly one
+             service handles MESSAGING_EVENT. It builds the balance-request notification natively and
+             leaves every other message to the plugin. -->
+        <service
+            android:name="io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService"
+            tools:node="remove" />
+        <service
+            android:name=".PushMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <!-- WorkManager's foreground service runs the model download (D-032). -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

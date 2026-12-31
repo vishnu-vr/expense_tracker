@@ -25,7 +25,9 @@ object SmsNotifications {
     const val AUTO_ADD = "sms_auto_add"
     const val WORKER = "sms_worker"
     const val CATCH_UP = "sms_catch_up"
+    const val BALANCE_REQUESTS = "balance_requests"
     private const val CATCH_UP_ID = 4203
+    const val BALANCE_REQUEST_ID = 4204
 
     fun money(amount: Double): String =
         NumberFormat.getCurrencyInstance(Locale.Builder().setLanguage("en").setRegion("IN").build())
@@ -53,6 +55,12 @@ object SmsNotifications {
             manager.createNotificationChannel(
                 NotificationChannel(CATCH_UP, "Evening reminder", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "Once a day, when detected payments still need a description"
+                },
+            )
+            manager.createNotificationChannel(
+                NotificationChannel(BALANCE_REQUESTS, "Balance update requests", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "When someone in your household asks you to update your account balances"
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 },
             )
             manager.createNotificationChannel(
@@ -300,6 +308,76 @@ object SmsNotifications {
                 .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
                 .setAutoCancel(true)
                 .setContentIntent(link(context, "/sms/review", id))
+                .build(),
+        )
+    }
+
+    private fun balanceAction(context: Context, kind: String, fromName: String, at: Long): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, BALANCE_REQUEST_ID,
+            Intent(context, SmsActionReceiver::class.java)
+                .setAction(kind)
+                .putExtra(SmsActionReceiver.EXTRA_FROM, fromName)
+                .putExtra(SmsActionReceiver.EXTRA_AT, at),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    /**
+     * "Priya asks you to update balances. Sends 2 SMS: ICICI XX1234, HDFC
+     * XX9876." with Update and Not now (D-036). Only account labels are
+     * shown, never a number or a text. Update needs the phone unlocked and is
+     * only offered when there is an approved enquiry and permission to send;
+     * otherwise the tap opens Balances to set one up. Gone after 24 hours.
+     * [note] replaces the SMS list (for example when the phone was locked).
+     */
+    fun balanceRequest(context: Context, fromName: String, at: Long, note: String? = null) {
+        if (!canNotify(context)) return
+        val manager = manager(context)
+        val enquiries = BalanceRequests.sendable(BalanceEnquiryStore.all(context), NativeFirebase.currentUid(context))
+        val canSend = enquiries.isNotEmpty() && BalanceSender.canSend(context)
+        val list = if (canSend) BalanceRequests.body(enquiries) else BalanceRequests.SETUP
+        val text = if (note != null && canSend) "$note $list" else list
+        val builder = NotificationCompat.Builder(context, BALANCE_REQUESTS)
+            .setSmallIcon(R.drawable.ic_stat_entry)
+            .setContentTitle(BalanceRequests.title(fromName))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context, BALANCE_REQUESTS, BalanceRequests.PUBLIC_TITLE))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setWhen(at)
+            .setTimeoutAfter((at + BalanceRequests.TTL_MS - System.currentTimeMillis()).coerceAtLeast(60_000L))
+            .setAutoCancel(true)
+            .setContentIntent(link(context, "/accounts", BALANCE_REQUEST_ID))
+        if (canSend) {
+            builder.addAction(
+                NotificationCompat.Action.Builder(0, "Update", balanceAction(context, SmsActionReceiver.BALANCE_UPDATE, fromName, at))
+                    // Android 12+: the system asks for the unlock before the tap is delivered.
+                    .setAuthenticationRequired(true)
+                    .build(),
+            )
+            builder.addAction(0, "Not now", balanceAction(context, SmsActionReceiver.BALANCE_LATER, fromName, at))
+        }
+        manager.notify(BALANCE_REQUEST_ID, builder.build())
+    }
+
+    /** What Update did: which accounts were asked about and which could not be. Labels only. */
+    fun balanceResult(context: Context, enquiries: List<SavedEnquiry>, results: List<SendResult>) {
+        if (!canNotify(context)) return
+        val text = BalanceRequests.resultText(enquiries, results)
+        manager(context).notify(
+            BALANCE_REQUEST_ID,
+            NotificationCompat.Builder(context, BALANCE_REQUESTS)
+                .setSmallIcon(R.drawable.ic_stat_entry)
+                .setContentTitle(BalanceRequests.resultTitle(results))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion(context, BALANCE_REQUESTS, BalanceRequests.PUBLIC_TITLE))
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setContentIntent(link(context, "/accounts", BALANCE_REQUEST_ID))
                 .build(),
         )
     }

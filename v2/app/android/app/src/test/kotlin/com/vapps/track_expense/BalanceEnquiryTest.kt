@@ -109,3 +109,81 @@ class BalanceEnquiryTest {
         assertTrue(BalanceEnquiryCodec.remove(listOf(icici), icici.accountId).isEmpty())
     }
 }
+
+/** A member's request to update balances (D-036): what it may send and what the notification says. */
+class BalanceRequestTest {
+    private val icici = SavedEnquiry("u1_bank_icici_1234", "ICICI XX1234", "5555501234", "IBAL", approved = true)
+    private val hdfc = SavedEnquiry("u1_card_hdfc_9876", "HDFC XX9876", "56161", "BAL 9876", simId = 2, approved = true)
+
+    @Test
+    fun parsesOnlyABalanceRequestWithARecipient() {
+        val r = BalanceRequests.parse(mapOf("type" to "balance_request", "recipientId" to "u1", "fromName" to "  Priya \n K ", "notificationId" to "n1"))
+        assertEquals(BalanceRequest("Priya K", "u1", "n1"), r)
+        assertNull(BalanceRequests.parse(mapOf("type" to "transaction_added", "recipientId" to "u1")))
+        assertNull(BalanceRequests.parse(mapOf("type" to "balance_request")))
+        assertEquals("Someone in your household", BalanceRequests.parse(mapOf("type" to "balance_request", "recipientId" to "u1"))!!.fromName)
+        assertEquals(40, BalanceRequests.parse(mapOf("type" to "balance_request", "recipientId" to "u1", "fromName" to "x".repeat(90)))!!.fromName.length)
+    }
+
+    @Test
+    fun onlyForTheMemberSignedInAndOnlyForADay() {
+        val r = BalanceRequest("Priya", "u1", "n1")
+        assertTrue(BalanceRequests.isFor(r, "u1"))
+        assertFalse(BalanceRequests.isFor(r, "u2"))
+        assertFalse(BalanceRequests.isFor(r, null))
+        assertFalse(BalanceRequests.isFor(r, ""))
+        val now = 1_800_000_000_000L
+        assertTrue(BalanceRequests.fresh(now - 60_000, now))
+        assertTrue(BalanceRequests.fresh(0, now))
+        assertFalse(BalanceRequests.fresh(now - BalanceRequests.TTL_MS, now))
+    }
+
+    @Test
+    fun sendsOnlyApprovedValidEnquiriesOfTheSignedInMember() {
+        val saved = listOf(
+            icici,
+            hdfc,
+            icici.copy(accountId = "u1_bank_axis_1111", label = "Axis XX1111", approved = false), // typed, never sent
+            icici.copy(accountId = "u2_bank_sbi_4321", label = "SBI XX4321"), // someone else signed in here before
+            icici.copy(accountId = "u1_bank_kotak_2222", number = "12"), // not a number that can be sent
+            icici.copy(accountId = "u10_bank_icici_1234"), // a uid that only starts the same
+        )
+        assertEquals(listOf(icici, hdfc), BalanceRequests.sendable(saved, "u1"))
+        assertTrue(BalanceRequests.sendable(saved, null).isEmpty())
+        assertTrue(BalanceRequests.sendable(saved, "").isEmpty())
+        assertTrue(BalanceRequests.sendable(saved, "u3").isEmpty())
+    }
+
+    @Test
+    fun requestWordingNamesAccountsNeverNumbersOrTexts() {
+        assertEquals("Priya asks you to update balances", BalanceRequests.title("Priya"))
+        val two = BalanceRequests.body(listOf(icici, hdfc))
+        assertEquals("Sends 2 SMS: ICICI XX1234, HDFC XX9876. Your operator may charge for them.", two)
+        assertEquals("Sends 1 SMS: ICICI XX1234. Your operator may charge for it.", BalanceRequests.body(listOf(icici)))
+        assertEquals("Sends 1 SMS: an account. Your operator may charge for it.", BalanceRequests.body(listOf(icici.copy(label = ""))))
+        for (secret in listOf(icici.number, icici.text, hdfc.number, hdfc.text)) assertFalse(two.contains(secret))
+    }
+
+    @Test
+    fun resultWordingSaysWhatWentAndWhatDidNot() {
+        val both = listOf(icici, hdfc)
+        assertEquals("Balance enquiries sent", BalanceRequests.resultTitle(listOf(SendResult.SENT, SendResult.SENT)))
+        assertEquals("Balance enquiry sent", BalanceRequests.resultTitle(listOf(SendResult.SENT)))
+        assertEquals("Sent 1 of 2 balance enquiries", BalanceRequests.resultTitle(listOf(SendResult.SENT, SendResult.NO_SIM)))
+        assertEquals("Balance enquiries not sent", BalanceRequests.resultTitle(listOf(SendResult.FAILED)))
+        assertEquals("Balance enquiries not sent", BalanceRequests.resultTitle(emptyList()))
+        assertEquals(
+            "Sent: ICICI XX1234, HDFC XX9876. The replies update your balances.",
+            BalanceRequests.resultText(both, listOf(SendResult.SENT, SendResult.SENT)),
+        )
+        assertEquals(
+            "Sent: ICICI XX1234. The replies update your balances. Not sent: HDFC XX9876 (SIM not in the phone).",
+            BalanceRequests.resultText(both, listOf(SendResult.SENT, SendResult.NO_SIM)),
+        )
+        assertEquals(
+            "Not sent: ICICI XX1234 (not confirmed), HDFC XX9876 (no permission to send).",
+            BalanceRequests.resultText(both, listOf(SendResult.UNCONFIRMED, SendResult.NO_PERMISSION)),
+        )
+        assertEquals(BalanceRequests.SETUP, BalanceRequests.resultText(emptyList(), emptyList()))
+    }
+}

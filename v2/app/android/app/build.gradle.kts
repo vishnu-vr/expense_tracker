@@ -58,6 +58,8 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore")
     // SMS category suggestions, Cloud (D-032): the suggestSmsCategory callable from the worker.
     implementation("com.google.firebase:firebase-functions")
+    // Balance requests (D-036): PushMessagingService extends the plugin's FCM service.
+    implementation("com.google.firebase:firebase-messaging")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Gemini Nano through ML Kit GenAI (needs Android 8.0+; guarded at runtime,
     // see tools:overrideLibrary in the manifest).
