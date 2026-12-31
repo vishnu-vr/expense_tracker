@@ -11,7 +11,7 @@ true: when you change behaviour, update the page in the same change.
 | [ai-agent.md](ai-agent.md) | Touching the assistant, its tools, models or eval |
 | [sms.md](sms.md) | Touching bank SMS detection or planning auto-add |
 | [reports.md](reports.md) | Touching expense reports, their comparisons or the monthly job (D-033) |
-| [accounts.md](accounts.md) | Touching account balances, their SMS capture or the Refresh numbers (D-035) |
+| [accounts.md](accounts.md) | Touching account balances, their SMS capture, the Refresh numbers, sending enquiries or asking a member to update (D-035, D-036) |
 | [design-system.md](design-system.md) | Building or changing UI |
 | [testing.md](testing.md) | Adding tests or checking a change |
 | [operations.md](operations.md) | Running, deploying, migrating, or something is broken |

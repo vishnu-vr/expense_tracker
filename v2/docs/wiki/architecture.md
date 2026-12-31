@@ -15,7 +15,7 @@ Firebase project expense-tracker-v2-5c9fa (asia-south1)
  ├─ Auth                       email/password, Google
  ├─ Firestore                  schema v2, security rules = the access model
  ├─ Cloud Functions (Node 22)
- │    ├─ callables (public     joinHome, leaveHome, askAgent (streaming),
+ │    ├─ callables (public     joinHome, leaveHome, requestBalanceUpdate, askAgent (streaming),
  │    │   invoker, sign-in      confirmProposal, exportTransactionsCsv,
 │    │   checked in code)      getAdminDashboard (admin claim only)
  │    ├─ triggers              onTransactionWritten → notification + embedding
@@ -110,6 +110,14 @@ rules check the owner and the field allowlist → every member's
 `accountsProvider` stream → Home card, `/accounts`, `/accounts/:id`. Manual
 accounts go through `AccountsRepository` instead. No function, prompt or
 report reads balances. See [accounts.md](accounts.md).
+
+**Balance enquiries and requests (D-036).** Refresh › Send SMS → enquiry
+sheet → channel `sendBalanceEnquiry` → `BalanceEnquiryStore` (phone only) →
+`BalanceSender` (`SmsManager`). Ask to update → `requestBalanceUpdate` →
+`notifications` doc → `onNotificationCreated` → data-only FCM →
+`PushMessagingService` (the app's one FCM service; it extends the plugin's)
+→ notification → Update → `SmsActionReceiver` → `BalanceSender`. The bank's
+replies come back through the flow above.
 
 ## Where to look for the contract
 

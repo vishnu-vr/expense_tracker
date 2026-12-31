@@ -6,11 +6,11 @@ on every change; run the slow ones before a deploy or release.
 | Layer | Command | Proves | Speed |
 |---|---|---|---|
 | Dart logic | `cd v2/app && flutter test test/core` | Ported v1 maths, note grouping (byte-for-byte against the original TypeScript), Firestore mapping and repository behaviour (fake Firestore) | seconds |
-| Widget / flow | `cd v2/app && flutter test test/features test/app` | Every screen's main flows on the demo household, routing by session, privacy masking, SMS screen and deep link | seconds |
-| Kotlin | `cd v2/app/android && ./gradlew :app:testDebugUnitTest` | SMS parser cases (OTP ignored, amounts, credit/debit), per-bank auto-add templates, promo/reminder rejection, merchant key vectors shared with Dart, confidence decision, 7-day dedupe, duplicate check, review queue limits, Nano answer validation; balances (D-035): per-bank balance and card-limit wording, what is not a balance, balance-only messages no longer entries, balance-first messages keep the amount, written fields, newest-reading guard; category suggestions (D-032): setting and choice, what is sent, answers checked, AI never saves, download with resume and hash against a local server, download states, memory gate | ~1 min |
+| Widget / flow | `cd v2/app && flutter test test/features test/app` | Every screen's main flows on the demo household, routing by session, privacy masking, SMS screen and deep link; enquiry sheet, Refresh, Ask to update and the request in Activity (D-036) | seconds |
+| Kotlin | `cd v2/app/android && ./gradlew :app:testDebugUnitTest` | SMS parser cases (OTP ignored, amounts, credit/debit), per-bank auto-add templates, promo/reminder rejection, merchant key vectors shared with Dart, confidence decision, 7-day dedupe, duplicate check, review queue limits, Nano answer validation; balances (D-035): per-bank balance and card-limit wording, what is not a balance, balance-only messages no longer entries, balance-first messages keep the amount, written fields, newest-reading guard; category suggestions (D-032): setting and choice, what is sent, answers checked, AI never saves, download with resume and hash against a local server, download states, memory gate; balance enquiries (D-036): saved-enquiry codec, number and text rules, approval kept only for an unchanged number and text, which enquiries a request may send, request and result wording (labels only) | ~1 min |
 | On-device | `cd v2/app && flutter test integration_test` (emulator or phone connected) | The real app boots, adds an entry, finds it, opens each tab | ~2 min |
 | Backend unit | `cd v2/backend/functions && npm test` | Agent tools, insight detectors, golden answers, proposals, migration transform, agent loop with a scripted model; reports (D-033): every section on fixtures (empty and income-only months, a member with no spend, refunds, different lengths, month to date, average with a missing month, the 366-day limit), the number guard, retry and template | seconds |
-| Rules + handlers | `cd v2/backend/functions && npm run test:rules:emulator` | Firestore and Storage rules allow/deny (Firestore + Storage emulators), every handler against the Firestore emulator (incl. `suggestSmsCategory`: validation, category check, usage, rate limit, no text in logs; account balances (D-035): members read, owner-only writes, field allowlist, history follows its owner, `leaveHome` deletes the leaver's accounts; reports: callable auth and validation, another household cannot read or refresh, rate limit, caller's model, template fallback, monthly job run twice → one report and one notification per member, push to the recipient only) | ~1 min |
+| Rules + handlers | `cd v2/backend/functions && npm run test:rules:emulator` | Firestore and Storage rules allow/deny (Firestore + Storage emulators), every handler against the Firestore emulator (incl. `suggestSmsCategory`: validation, category check, usage, rate limit, no text in logs; account balances (D-035): members read, owner-only writes, field allowlist, history follows its owner, `leaveHome` deletes the leaver's accounts; reports: callable auth and validation, another household cannot read or refresh, rate limit, caller's model, template fallback, monthly job run twice → one report and one notification per member, push to the recipient only; `requestBalanceUpdate` (D-036): same home, not yourself, rate limit, data-only push for Android tokens with `balanceActions` and a normal one elsewhere, clients cannot create a `balance_request`) | ~1 min |
 | Live smoke | `cd v2/backend && node scripts/smoke-live.mjs` | The deployed project: rules, triggers, embeddings, one real assistant answer, one SMS category suggestion for made-up text, Storage rules; cleans up after itself, including `aiRateLimits` (`--cleanup` sweeps leftovers) | ~1 min, tiny cost |
 | Report narrative eval | `cd v2/backend/functions && npm run eval:reports -- --model <id>[,<id>]` (same token setup) | Ten fixture reports through the writer: number-guard pass rate (first try / after retry / template), latency, tokens; read the narratives in the results file (D-033). Not run yet | ~2 min, billed |
 | Model eval | `cd v2/backend/functions && npm run eval -- --model <id>` (token setup: [operations.md](operations.md#run-the-model-eval)) | Assistant accuracy on 43 golden questions (35 typed English + 8 voice/Malayalam, D-028); last: gemini-3.8-flash 35/35 on the original 35 | ~6 min, billed |
@@ -102,10 +102,41 @@ project, and an Android phone with detection on. Not run yet.
 6. Add a manual account, edit its balance: the total and today's history row
    follow. Hide amounts masks every figure.
 7. On an account of a listed bank, Refresh › Missed call opens the dialer
-   with the number filled in; Send SMS opens the SMS app with the text.
+   with the number filled in; Send SMS opens the enquiry sheet (below).
 8. Stop tracking: the account disappears for both members; the same SMS
    does not bring it back until "Track stopped accounts again".
 9. A member leaves the home: their accounts disappear for the others.
+
+## Manual balance enquiry and request checklist (D-036)
+
+Needs build 1.0.0 (17) on two Android phones, both members signed in to the
+live project with the rules and functions deployed. Not run yet. Steps 1–5
+cost one SMS per send.
+
+1. Your own account › Refresh › Send SMS: the sheet shows the bank's number
+   and text (empty for HDFC and SBI: type them from the bank's site). Nothing
+   has been sent yet.
+2. Tap Send: Android asks to send SMS and to read phone state once. Deny:
+   the SMS app opens with the same number and text. Allow (tap Send again):
+   with two SIMs the sheet asks which; then "Sent. The reply will update …"
+   and the message is in your SMS app's sent list.
+3. The bank's reply updates the account with no notification or review item.
+4. Open the sheet again: the number, text and SIM are remembered.
+5. On the other phone open Balances › **Ask to update** beside your name:
+   "Asked … to update". Twice within a minute: "You just asked. Give it a
+   minute."
+6. Your phone: "… asks you to update balances. Sends 1 SMS: ICICI XX1234."
+   with Update and Not now, also with the app closed. On the lock screen only
+   "A request to update balances" shows, and Update asks for the unlock.
+7. Tap Update: "Balance enquiry sent"; the balance changes on both phones.
+8. Change the text in the sheet without sending (deny, or cancel), ask
+   again: that account is no longer in the list, and with none left there is
+   no Update button and the tap opens Balances.
+9. A phone still on build 15 or 16, or an iPhone, gets an ordinary
+   notification that opens the app.
+
+On an emulator only the sending half can be tried, with a harmless
+destination typed into the sheet (see accounts.md › Testing by hand).
 
 ## Manual SMS auto-add checklist (D-029, D-030, D-031)
 
@@ -186,7 +217,11 @@ an emulator signed in to the live project (see [sms.md](sms.md)).
 - Account balances (D-035): `BalanceWorker`'s native write has only unit
   tests on its pure parts (parser, fields, guard); demo and emulator builds
   have no Firebase ids, so receiver → worker → Firestore has never run. The
-  rules are tested on the emulator but not deployed. `ledger_entry_test`
+  rules are tested on the emulator but not deployed.
+- Balance enquiries and requests (D-036): `BalanceSender`, the notification
+  and `PushMessagingService` have unit tests on their pure parts only
+  (rules, codec, selection, wording). The push from one phone to another has
+  never run; it needs the deploy and two real phones. `ledger_entry_test`
   "adding an entry…" fails whenever the real month differs from the test
   clock's (November 2026), because the entry form's default date is the real
   clock; it predates D-035.

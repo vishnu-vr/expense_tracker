@@ -25,11 +25,13 @@ folder; this page is the working copy.
   written. Rules and functions deployed and the narrative eval run
   2026-11-23 (Flash and Flash-Lite 10/10 after raising the output cap;
   [reports.md](reports.md)).
-- Account balances (D-035, experimental, branch `exp/account-balances`,
-  build 1.0.0 (16), not distributed or deployed yet): balances read from
-  bank SMS on Android and shared with the home, cards, manual accounts,
-  daily history, a Refresh shortcut for 10 banks
-  ([accounts.md](accounts.md)).
+- Account balances (D-035, D-036, experimental, branch
+  `exp/account-balances`, build 1.0.0 (17), not distributed or deployed
+  yet): balances read from bank SMS on Android and shared with the home,
+  cards, manual accounts, daily history, a Refresh shortcut for 10 banks;
+  the app sends the balance-enquiry SMS after a preview (any bank, per-account
+  SIM), and a member can ask another to update with one tap on a
+  notification ([accounts.md](accounts.md)).
 - Google sign-in enabled and wired in the app; reaches Google's sign-in screen
   on Android.
 
@@ -39,7 +41,7 @@ folder; this page is the working copy.
 |---|---|
 | Request a Claude quota increase in Vertex AI (D-022) | Quota requests are made by the project owner in the console |
 | Finish installing Xcode + CocoaPods | iOS build |
-| Play Store SMS permission declaration (needed before any Play release; D-005, D-029) | Your developer account |
+| Play Store SMS permission declaration (needed before any Play release; D-005, D-029); it now has to cover `SEND_SMS` as well as `RECEIVE_SMS` (D-036) | Your developer account |
 | 10–20 real bank SMS samples (numbers and names changed) for the auto-add parser tests, your phone model for Gemini Nano, and the manual SMS auto-add checklist on your phone (testing.md, D-029, D-030) | Real messages and a real phone signed in to the live project |
 | Go-ahead to deploy the stricter Firestore rule for `source` (the live rules already accept it; D-029) | A production deploy |
 | Go-ahead for the Flash-Lite eval subset (billed, ~66k input tokens), then deploy `askAgent` and ship build 1.0.0 (6) (D-027) | Billed run and a production deploy |
@@ -48,8 +50,9 @@ folder; this page is the working copy.
 | Try category suggestions on your S24 Ultra: Cloud vs Gemma on a few unfamiliar shops and replies, and Gemma's speed (testing.md steps 20–24) | A real phone and real payments |
 | Run the manual reports checklist on your phone with build 1.0.0 (14): last month vs the month before against the Ledger, open from the push on the 1st (testing.md, D-033) | Real data and a real phone |
 | Real balance SMS samples from both members' banks, with amounts and digits changed (balance enquiry replies and payment messages that state a balance; D-035) | The balance wording is from public formats; without real messages capture may miss some banks |
-| Go-ahead to deploy the Firestore rules for `accounts` and the `leaveHome` change to `prod` (D-035) | A production deploy; until then Balances cannot load or save in the distributed build |
-| HDFC and SBI balance-enquiry numbers, read from the bank's own page or app, for the Refresh button (D-035) | Their sites could not be read automatically, and SBI's pages disagree |
+| Go-ahead to deploy to `prod`, once, for D-035 and D-036: the Firestore rules (`accounts`), `leaveHome`, the new `requestBalanceUpdate` and the changed `onNotificationCreated` | A production deploy; until then Balances cannot load or save in the distributed build and Ask to update fails |
+| Run the manual balance enquiry and request checklist on both phones with build 1.0.0 (17) (testing.md, D-036) | Two real phones, real SIMs registered with the banks, and the deploy; each send costs an SMS |
+| HDFC and SBI balance-enquiry numbers, read from the bank's own page or app (D-035). Since D-036 you can type them into the enquiry sheet yourself; tell me and they go into the built-in table | Their sites could not be read automatically, and SBI's pages disagree |
 | Turn on the Cloud Billing export to BigQuery (dataset `billing_export`, US multi-region; D-024) | Only a billing account admin can, in the console; see operations.md › Billing dashboard |
 
 ## Next up (in order)

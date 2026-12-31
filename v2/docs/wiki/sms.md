@@ -1,7 +1,8 @@
 # Bank SMS detection and auto-add (Android)
 
 Account balances read from the same messages have their own page:
-[accounts.md](accounts.md) (D-035).
+[accounts.md](accounts.md) (D-035). The app can also **send** one kind of
+SMS: the bank's balance enquiry, after a tap (D-036, same page).
 
 Two modes, both off by default, in Profile › Bank SMS detection:
 
@@ -41,6 +42,7 @@ and are shown as "UPI xxxxx1234" (D-030).
 | Auto-add worker (native Firebase, duplicate check, write) | `…/SmsAutoAddWorker.kt`, `…/NativeFirebase.kt` |
 | Review list (parsed fields + message text, D-034; 100 items, 30 days) | `…/SmsReviewQueue.kt` |
 | Notifications (private on the lock screen), Undo, category buttons, Reply | `…/SmsNotifications.kt`, `…/SmsActionReceiver.kt` |
+| Balance enquiries the app sends (D-036): saved enquiry, sender, request notification with Update, the FCM service that builds it | `…/BalanceEnquiryStore.kt`, `…/BalanceSender.kt`, `…/BalanceRequest.kt`, `…/PushMessagingService.kt` |
 | Gemini Nano (foreground only) and its status (`NanoStatusMapper`); shared prompt and answer check (`NanoPrompt`) | `…/NanoCategoriser.kt` |
 | Category suggestions (D-032): `AiMode`, `CategorySuggester` (None, Cloud, Gemma, Nano), `Suggesters`, `AiSuggest` | `…/CategorySuggester.kt` |
 | Gemma 3 1B on the phone (LiteRT-LM), memory gate | `…/OnDeviceLlm.kt` |
@@ -51,7 +53,7 @@ and are shown as "UPI xxxxx1234" (D-030).
 | Table builder, confidence rule, quick suggestions, reply words, note rule (pure Dart) | `app/lib/core/domain/sms_categories.dart` |
 | Settings / review screens | `app/lib/features/sms/sms_screen.dart`, `review_screen.dart` (`/sms/review`) |
 | Auto-added entries to check (pure Dart), Ledger filter, Looks right, Home line | `app/lib/core/domain/auto_added.dart`, `features/ledger/ledger_screen.dart`, `features/entry/entry_screen.dart`, `features/home/home_screen.dart` |
-| Kotlin tests | `app/android/app/src/test/…/SmsParserTest.kt`, `SmsTemplatesTest.kt`, `AutoAddLogicTest.kt`, `HumanInTheLoopTest.kt`, `AutoAddedMarkerTest.kt`, `CategoryAiTest.kt` |
+| Kotlin tests | `app/android/app/src/test/…/SmsParserTest.kt`, `SmsTemplatesTest.kt`, `AutoAddLogicTest.kt`, `HumanInTheLoopTest.kt`, `AutoAddedMarkerTest.kt`, `CategoryAiTest.kt`, `BalanceParserTest.kt`, `BalanceEnquiryTest.kt` |
 
 ## Auto-add flow
 
@@ -206,8 +208,21 @@ the ML Kit GenAI Prompt API device list (Samsung starts at the Galaxy S25),
 so they show "Not supported on this phone yet". The small line under it is
 the "Android AICore" version, or "AICore not installed".
 
+## Permissions
+
+| Permission | Why | Asked |
+|---|---|---|
+| `RECEIVE_SMS` | Read arriving bank messages | When detection is turned on |
+| `POST_NOTIFICATIONS` | Suggestions, auto-add and request notifications | With it |
+| `SEND_SMS` | Send the balance enquiry after a tap (D-036) | On the first Send in the enquiry sheet |
+| `READ_PHONE_STATE` | List the SIMs for the picker; nothing else is read (D-036) | With it |
+
+There is no `READ_SMS` (the inbox is never read) and no `CALL_PHONE`.
+
 ## Play Store
 
-`RECEIVE_SMS` is a restricted permission: a Permissions Declaration under the
-SMS/Call Log policy is needed before any Play release (owner item in
-[roadmap.md](roadmap.md)). App Distribution is not affected.
+`RECEIVE_SMS` and `SEND_SMS` are restricted permissions: a Permissions
+Declaration under the SMS/Call Log policy is needed before any Play release,
+and an app that is not the default SMS handler needs an approved exception
+for each (owner item in [roadmap.md](roadmap.md)). App Distribution is not
+affected.

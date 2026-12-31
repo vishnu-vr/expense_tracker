@@ -9,8 +9,64 @@ entry), **Proposed** (not yet agreed).
 
 ---
 
+## D-036 · The app sends balance enquiries, and a member can ask another to update (amends D-035)
+**2026-12-30 · Accepted · owner request · experimental · amends D-035**
+
+D-035's Refresh only opened the dialer or the SMS app, and ruled out
+`SEND_SMS` and "sending an SMS … from the app". The owner wants the app to
+send the bank's balance-enquiry SMS itself, and one member to be able to ask
+another to update. Details in [accounts.md](accounts.md).
+- **The app sends the enquiry (amends D-035).** Refresh › Send SMS opens a
+  sheet every time, with the number and text prefilled from what was saved on
+  the phone or the built-in table, both editable, and a SIM picker when the
+  phone has two. Nothing goes out until **Send**. Any account read from bank
+  messages can have its own enquiry, so banks missing from the table (HDFC,
+  SBI) are covered by what the owner types. Missed-call enquiries keep the
+  dialer.
+- **Permissions.** `SEND_SMS` and `READ_PHONE_STATE` (only to list the SIMs),
+  asked for on the first Send. Without them Send opens the SMS app as
+  before. Still no `READ_SMS` and no `CALL_PHONE`.
+- **What stays on the phone.** The number, the text and the SIM per account
+  live in the `sms_detection` prefs (not backed up). They are never uploaded,
+  logged or put in a notification; only the label ("ICICI XX1234") is shown.
+  The text is limited to one SMS of plain characters (160), the number to 5
+  to 15 digits.
+- **Approval.** An enquiry is *approved* once the phone reports that exactly
+  that number and text were sent from the sheet. Changing either clears it.
+- **Ask to update.** `requestBalanceUpdate({targetUid})` checks both are in
+  the same home, rate-limits the caller (10 a day, one a minute) and writes a
+  `balance_request` notification for the other member; clients still cannot
+  create notifications (D-013). One request covers all of that member's
+  accounts and carries no number, text or account. The server reads no
+  `accounts` doc.
+- **On the other phone.** Android builds from 1.0.0 (17) mark their push
+  token `balanceActions`; they get the request as a data-only push and
+  `PushMessagingService` (which extends and replaces the plugin's FCM
+  service) builds the notification natively: "Priya asks you to update
+  balances. Sends 2 SMS: ICICI XX1234, HDFC XX9876." with **Update** and
+  **Not now**. No background Flutter engine (D-029 stands). Older builds and
+  iPhones get an ordinary notification that opens Balances.
+- **Safeguards.** Nothing is ever sent without a tap on that phone: Send in
+  the sheet, or Update on the notification, which needs the phone unlocked
+  (the system asks on Android 12+, the receiver refuses a locked phone on
+  older ones). Update sends only approved enquiries, read from the phone's
+  own store at the moment of the tap, for accounts of the member signed in
+  there; the requester never chooses a number or text. A request expires
+  after 24 hours. Without an approved enquiry or the permission there is no
+  Update button and the tap opens Balances.
+- **Replies** are ordinary bank messages, captured by the D-035 path.
+- **Play Store.** `SEND_SMS` falls under the same restricted-permission
+  policy as `RECEIVE_SMS` (roadmap › Blocked on the owner). App Distribution
+  is not affected.
+- Rules out: sending anything without a tap on the sending phone, a request
+  that names a number, text or account, uploading or logging enquiry details,
+  `READ_SMS`, placing calls from the app, a background Flutter engine, and a
+  client-created notification.
+
+---
+
 ## D-035 · Account balances shared with the home (amends D-005, D-029)
-**2026-12-30 · Accepted · owner request · experimental · amends D-005, D-029**
+**2026-12-30 · Accepted · amended by D-036 (the app may send the enquiry SMS) · owner request · experimental · amends D-005, D-029**
 
 Members want to see every member's account balances. v2 had no account or
 balance concept, and a balance-only SMS was misread as an expense. Details in
@@ -38,7 +94,8 @@ balance concept, and a balance-only SMS was misread as an expense. Details in
   message is no longer an entry (`parse` and `parseDetails` return null),
   whether or not sharing is on.
 - **Refresh.** A per-account button opens the dialer or SMS app with the
-  bank's own enquiry number; the user sends it. Only numbers read on the
+  bank's own enquiry number; the user sends it. (D-036: on Android the app
+  now sends the SMS itself after a preview.) Only numbers read on the
   bank's own website are listed (10 banks on 2026-12-30; HDFC and SBI are not
   among them yet).
 - **AI.** Balances are never read by the assistant, reports, insights or any
