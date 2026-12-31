@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:track_expense/core/data/firebase/firebase_accounts_repository.dart';
+import 'package:track_expense/core/data/repositories.dart';
 import 'package:track_expense/core/domain/account.dart';
 
 /// Lets queued (un-awaited) Firestore writes land before reading back.
@@ -100,5 +101,19 @@ void main() {
     expect((await accounts().doc('u1_bank_hdfc_1234').collection('history').get()).docs, isEmpty);
     expect((await accounts().doc('u2_bank_sbi_4321').get()).exists, isTrue);
     expect(balanceDayId(now), '20261230');
+  });
+
+  test('asking a member to update: error codes become plain messages, and nothing is sent without the callable', () async {
+    String m(String code, [String? message]) => FirebaseAccountsRepository.requestErrorMessage(code, message);
+    expect(m('resource-exhausted', 'You just asked. Give it a minute.'), 'You just asked. Give it a minute.');
+    expect(m('resource-exhausted'), 'You have asked a lot today. Try again later.');
+    expect(m('permission-denied', 'x'), 'That person is not in your household any more.');
+    expect(m('failed-precondition'), 'Join a household first.');
+    expect(m('unavailable'), 'No connection. Check your internet and try again.');
+    expect(m('internal', 'stack trace'), 'Could not ask. Try again.');
+    await expectLater(
+      repo.requestUpdate('u2'),
+      throwsA(isA<AccountsException>().having((e) => e.message, 'message', 'Could not ask. Try again.')),
+    );
   });
 }

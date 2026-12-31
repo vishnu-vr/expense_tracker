@@ -86,6 +86,16 @@ abstract class ReportsRepository {
   Future<void> refresh(String id, {String? model});
 }
 
+/// Asking a member to update their balances failed; [message] is fit to show.
+class AccountsException implements Exception {
+  const AccountsException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Account balances of the household (D-035). Every member reads every
 /// account; only its owner changes or deletes it. Writes are fire-and-forget.
 abstract class AccountsRepository {
@@ -106,4 +116,9 @@ abstract class AccountsRepository {
 
   /// Deletes the account and its history.
   Future<void> delete(String id);
+
+  /// Asks member [targetUid] to update their balances (D-036): their phone
+  /// gets a notification and sends its own approved enquiries after a tap
+  /// there. Throws [AccountsException] when the request could not be made.
+  Future<void> requestUpdate(String targetUid);
 }

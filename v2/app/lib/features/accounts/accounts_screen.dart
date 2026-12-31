@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
+import '../../core/data/repositories.dart';
 import '../../core/domain/account.dart';
 import '../../core/format/money.dart';
 import '../../core/theme/ledger_theme.dart';
@@ -21,12 +22,38 @@ String accountUpdatedLine(Account a, DateTime now) =>
     isStale(a, now) ? '${updatedLabel(a.balanceAt, now)} · may be out of date' : updatedLabel(a.balanceAt, now);
 
 /// Balances (D-035): the household total, then every member's accounts, then
-/// cards with their available limit.
-class AccountsScreen extends ConsumerWidget {
+/// cards with their available limit. Another member whose accounts come from
+/// bank messages has "Ask to update" (D-036).
+class AccountsScreen extends ConsumerStatefulWidget {
   const AccountsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AccountsScreen> createState() => _AccountsScreenState();
+}
+
+class _AccountsScreenState extends ConsumerState<AccountsScreen> {
+  /// Members being asked right now, so a second tap does nothing.
+  final _asking = <String>{};
+
+  Future<void> _ask(String uid, String name) async {
+    if (!_asking.add(uid)) return;
+    setState(() {});
+    String message;
+    try {
+      await ref.read(accountsRepositoryProvider).requestUpdate(uid);
+      message = 'Asked $name to update. Their phone sends the enquiries once they tap Update.';
+    } on AccountsException catch (e) {
+      message = e.message;
+    } catch (_) {
+      message = 'Could not ask. Try again.';
+    }
+    if (!mounted) return;
+    setState(() => _asking.remove(uid));
+    showToast(context, message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final p = context.palette;
     final now = ref.watch(nowProvider);
     final money = ref.watch(moneyProvider);
@@ -74,6 +101,11 @@ class AccountsScreen extends ConsumerWidget {
         data: (list) {
           final groups = accountsByMember(list, currentUserId: me, memberOrder: memberIds);
           final cards = cardAccounts(list);
+          // Members with something a bank message can refresh (cards included).
+          final askable = {
+            for (final a in list)
+              if (a.ownerId != me && !a.isManual) a.ownerId,
+          };
           final oldest = oldestReading(list);
           return ListView(
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
@@ -124,7 +156,13 @@ class AccountsScreen extends ConsumerWidget {
               ],
               for (final g in groups) ...[
                 const SizedBox(height: 16),
-                SectionTitle(g.ownerId == me ? 'You' : memberName(g.ownerId)),
+                SectionTitle(
+                  g.ownerId == me ? 'You' : memberName(g.ownerId),
+                  action: !askable.contains(g.ownerId)
+                      ? null
+                      : (_asking.contains(g.ownerId) ? 'Asking…' : 'Ask to update'),
+                  onAction: _asking.contains(g.ownerId) ? null : () => _ask(g.ownerId, memberName(g.ownerId)),
+                ),
                 for (final (i, a) in g.accounts.indexed) row(a, i == 0),
                 if (g.accounts.length > 1)
                   Padding(

@@ -579,4 +579,18 @@ class DemoAccountsRepository implements AccountsRepository {
     _history.remove(id);
     _accounts.set([for (final x in _accounts.value) if (x.id != id) x]);
   }
+
+  /// Members asked to update, in order (demo mode sends nothing).
+  final updateRequests = <String>[];
+
+  /// Set to make the next [requestUpdate] fail with this message.
+  String? requestError;
+
+  @override
+  Future<void> requestUpdate(String targetUid) async {
+    final error = requestError;
+    if (error != null) throw AccountsException(error);
+    if (targetUid == currentUserId) throw const AccountsException('You cannot ask yourself.');
+    updateRequests.add(targetUid);
+  }
 }

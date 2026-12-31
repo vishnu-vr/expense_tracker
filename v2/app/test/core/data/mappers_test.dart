@@ -227,6 +227,18 @@ void main() {
       expect(reportFromDoc('bad', {'period': {'from': '2026-10-01', 'to': '2026-10-31'}}), isNull);
     });
 
+    test('a balance request is its own notification type, for one member (D-036)', () {
+      final n = notificationFromDoc('n9', {
+        'type': 'balance_request', 'title': 'Update balances?', 'message': 'Priya asks you to update your account balances.',
+        'recipientId': 'u2', 'homeId': 'h1', 'createdBy': 'u1', 'createdByName': 'Priya',
+        'createdAt': Timestamp.fromDate(DateTime(2026, 12, 30)), 'readBy': <String>[],
+      })!;
+      expect(n.type, HouseholdNotificationType.balanceRequest);
+      expect(n.message, 'Priya asks you to update your account balances.');
+      expect(n.isFor('u2'), isTrue);
+      expect(n.isFor('u1'), isFalse);
+    });
+
     test('report_ready notifications and month review cards carry the report id', () {
       final n = notificationFromDoc('n1', {
         'type': 'report_ready', 'message': 'Your October 2026 report is ready.', 'reportId': 'monthly_2026-10',

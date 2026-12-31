@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../domain/account.dart';
 import '../repositories.dart';
@@ -17,11 +19,15 @@ import 'mappers.dart';
 class FirebaseAccountsRepository implements AccountsRepository {
   FirebaseAccountsRepository({
     required FirebaseFirestore firestore,
+    this._functions,
     required this.homeId,
     required this.currentUserId,
   }) : _db = firestore;
 
   final FirebaseFirestore _db;
+
+  /// For the `requestBalanceUpdate` callable; null in tests of the Firestore part.
+  final FirebaseFunctions? _functions;
   final String homeId;
   final String currentUserId;
 
@@ -88,6 +94,31 @@ class FirebaseAccountsRepository implements AccountsRepository {
 
   @override
   Future<void> delete(String id) async => _quiet(_deleteWithHistory(id));
+
+  /// What to tell the user for a `requestBalanceUpdate` error code.
+  @visibleForTesting
+  static String requestErrorMessage(String code, [String? message]) => switch (code) {
+        'resource-exhausted' => message ?? 'You have asked a lot today. Try again later.',
+        'permission-denied' => 'That person is not in your household any more.',
+        'failed-precondition' => 'Join a household first.',
+        'unavailable' || 'deadline-exceeded' => 'No connection. Check your internet and try again.',
+        _ => 'Could not ask. Try again.',
+      };
+
+  /// The server writes the notification and pushes it (D-036). Awaited: the
+  /// user is told whether the request went out.
+  @override
+  Future<void> requestUpdate(String targetUid) async {
+    final functions = _functions;
+    if (functions == null) throw const AccountsException('Could not ask. Try again.');
+    try {
+      await functions.httpsCallable('requestBalanceUpdate').call<Object?>({'targetUid': targetUid});
+    } on FirebaseFunctionsException catch (e) {
+      throw AccountsException(requestErrorMessage(e.code, e.message));
+    } catch (_) {
+      throw const AccountsException('Could not ask. Try again.');
+    }
+  }
 
   /// History first (the rules read the account to allow it), the account in
   /// the last batch. Batches stay under Firestore's 500-write limit.

@@ -96,6 +96,9 @@ class _NoAccounts implements AccountsRepository {
 
   @override
   Future<void> delete(String id) async {}
+
+  @override
+  Future<void> requestUpdate(String targetUid) => throw const AccountsException('Sign in to ask.');
 }
 
 /// Initialises Firebase when needed and returns the provider overrides for
@@ -186,7 +189,7 @@ Future<List<Override>> backendOverrides({required String timeZone}) async {
       final user = session?.user;
       final homeId = session?.homeId;
       if (user == null || homeId == null) return _NoAccounts();
-      return FirebaseAccountsRepository(firestore: db, homeId: homeId, currentUserId: user.id);
+      return FirebaseAccountsRepository(firestore: db, functions: functions, homeId: homeId, currentUserId: user.id);
     }),
     agentRepositoryProvider.overrideWithValue(
       FunctionsAgentRepository(functions, timeZone: timeZone),

@@ -113,6 +113,7 @@ HouseholdNotification? notificationFromDoc(String id, Map<String, dynamic> d) {
       'transaction_updated' => HouseholdNotificationType.transactionUpdated,
       'transaction_deleted' => HouseholdNotificationType.transactionDeleted,
       'report_ready' => HouseholdNotificationType.reportReady,
+      'balance_request' => HouseholdNotificationType.balanceRequest,
       _ => HouseholdNotificationType.transactionAdded,
     },
     message: (d['message'] as String?) ?? '',

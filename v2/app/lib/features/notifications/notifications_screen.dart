@@ -59,6 +59,11 @@ class NotificationsScreen extends ConsumerWidget {
                             context.push('/reports/${n.reportId}');
                             return;
                           }
+                          // "Priya asks you to update your balances" (D-036).
+                          if (n.type == HouseholdNotificationType.balanceRequest) {
+                            context.push('/accounts');
+                            return;
+                          }
                           final id = n.transactionId;
                           if (id != null && txIds.contains(id)) context.push('/edit/$id');
                         },

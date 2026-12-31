@@ -24,6 +24,9 @@ class PushService {
     await _doc(uid, token).set({
       'token': token,
       'platform': defaultTargetPlatform.name,
+      // This build shows a balance request itself, with an Update button
+      // (PushMessagingService.kt, D-036); the server then sends it data-only.
+      if (defaultTargetPlatform == TargetPlatform.android) 'balanceActions': true,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -61,12 +64,18 @@ class PushService {
     } catch (_) {}
   }
 
-  static String _routeFor(RemoteMessage m) {
+  static String _routeFor(RemoteMessage m) => routeForData(m.data);
+
+  /// Where a tapped push leads, from its data payload.
+  @visibleForTesting
+  static String routeForData(Map<String, dynamic> data) {
+    // A member asks for a balance update (D-036).
+    if (data['type'] == 'balance_request') return '/accounts';
     // A report is ready (D-033).
-    final report = m.data['reportId'];
+    final report = data['reportId'];
     if (report is String && report.isNotEmpty) return '/reports/$report';
-    final id = m.data['transactionId'];
-    if (id is String && id.isNotEmpty && m.data['type'] != 'transaction_deleted') {
+    final id = data['transactionId'];
+    if (id is String && id.isNotEmpty && data['type'] != 'transaction_deleted') {
       return '/edit/$id';
     }
     return '/notifications';

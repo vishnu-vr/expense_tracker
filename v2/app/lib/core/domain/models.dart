@@ -151,6 +151,9 @@ enum HouseholdNotificationType {
 
   /// A monthly report is ready (D-033); addressed to one member.
   reportReady,
+
+  /// A member asked this one to update their account balances (D-036).
+  balanceRequest,
 }
 
 class HouseholdNotification {

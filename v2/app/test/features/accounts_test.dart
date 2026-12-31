@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:track_expense/app/providers.dart';
 import 'package:track_expense/app/router.dart';
 import 'package:track_expense/core/data/demo_repository.dart';
+import 'package:track_expense/core/domain/account.dart';
+import 'package:track_expense/core/domain/models.dart';
 
 import '../support/harness.dart';
 
@@ -375,6 +377,59 @@ void main() {
       await tester.pumpAndSettle();
       await _open(tester, '/accounts/demo-cash');
       expect(find.text('Refresh'), findsNothing);
+    });
+  });
+
+  group('ask a member to update (D-036)', () {
+    testWidgets('another member with accounts from bank messages has Ask to update; you do not', (tester) async {
+      final repo = DemoAccountsRepository(testNow);
+      await pumpApp(tester, overrides: [accountsRepositoryProvider.overrideWithValue(repo)]);
+      await _open(tester, '/accounts');
+
+      expect(find.text('Ask to update'), findsOneWidget); // Rohan's group only
+      await tapVisible(tester, find.text('Ask to update'));
+      expect(repo.updateRequests, ['u2']);
+      expect(find.text('Asked Rohan to update. Their phone sends the enquiries once they tap Update.'), findsOneWidget);
+      expect(find.text('Ask to update'), findsOneWidget); // ready again
+    });
+
+    testWidgets('a refusal from the server is shown as it is worded', (tester) async {
+      final repo = DemoAccountsRepository(testNow)..requestError = 'You just asked. Give it a minute.';
+      await pumpApp(tester, overrides: [accountsRepositoryProvider.overrideWithValue(repo)]);
+      await _open(tester, '/accounts');
+      await tapVisible(tester, find.text('Ask to update'));
+      expect(repo.updateRequests, isEmpty);
+      expect(find.text('You just asked. Give it a minute.'), findsOneWidget);
+    });
+
+    testWidgets('the request in Activity opens Balances', (tester) async {
+      await pumpApp(tester, overrides: [
+        notificationsProvider.overrideWith((ref) => Stream.value([
+              HouseholdNotification(
+                id: 'req1',
+                type: HouseholdNotificationType.balanceRequest,
+                message: 'Rohan asks you to update your account balances.',
+                createdBy: 'u2',
+                createdByName: 'Rohan',
+                createdAt: testNow.subtract(const Duration(minutes: 5)),
+                recipientId: 'u1',
+              ),
+            ])),
+      ]);
+      await _open(tester, '/notifications');
+      await tapVisible(tester, find.text('Rohan asks you to update your account balances.'));
+      expect(_location(tester), '/accounts');
+    });
+
+    testWidgets('a member whose accounts are all kept by hand cannot be asked', (tester) async {
+      final repo = DemoAccountsRepository(testNow, seed: [
+        Account(id: 'a', ownerId: 'u1', kind: AccountKind.bank, bank: 'HDFC', last4: '1234', balance: 10, balanceAt: testNow, fromSms: true),
+        Account(id: 'b', ownerId: 'u2', kind: AccountKind.manual, name: 'Rohan cash', balance: 20, balanceAt: testNow),
+      ]);
+      await pumpApp(tester, overrides: [accountsRepositoryProvider.overrideWithValue(repo)]);
+      await _open(tester, '/accounts');
+      expect(find.text('Rohan cash'), findsOneWidget);
+      expect(find.text('Ask to update'), findsNothing);
     });
   });
 
